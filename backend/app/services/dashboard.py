@@ -17,10 +17,10 @@ def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
     n, nd, nn = len(registros), sum(r["disponible"] for r in registros), sum(r["con_novedad"] for r in registros)
 
     por_grado = Counter(r["datos"].get(c["grado"]) or "SIN GRADO" for r in registros)
-    # orden por categoría y luego cantidad
-    orden_cat = {k.id: i for i, k in enumerate(R.categorias)}
+    # grados en orden jerárquico
     cat_de_grado = {r["datos"].get(c["grado"]) or "SIN GRADO": r["categoria"] for r in registros}
-    grados = sorted(por_grado, key=lambda g: (orden_cat.get(cat_de_grado[g], 99), -por_grado[g]))
+    rango_de_grado = {r["datos"].get(c["grado"]) or "SIN GRADO": r["rango"] for r in registros}
+    grados = sorted(por_grado, key=lambda g: (rango_de_grado[g], g))
 
     grupos = {}
     for r in registros:

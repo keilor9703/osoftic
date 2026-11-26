@@ -60,6 +60,7 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
         "version": ExcelRepository.row_version(rec),
         "datos": {k: to_json(v) for k, v in rec.items()},
         "categoria": cat,
+        "rango": reglas.rango(grado),
         "novedad": {
             "texto": texto, "tipo": tipo, "efecto": efecto, "estado": estado,
             "inicio": inicio.isoformat() if inicio else None, "dias": dias,

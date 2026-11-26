@@ -50,7 +50,7 @@ def finalizar(ctx: Context, id_: str, version, usuario: str) -> dict:
     return personal.actualizar(ctx, id_, version, cambios, usuario, "novedad_finalizada")
 
 
-def listar(ctx: Context, registros, *, tipo=None, estado=None, q=None, sort="fin", order="asc") -> dict:
+def listar(ctx: Context, registros, *, tipo=None, estado=None, q=None, sort="jerarquia", order="asc") -> dict:
     items = [r for r in registros if r["novedad"]["texto"]]
     if tipo:
         items = [r for r in items if r["novedad"]["tipo"] == tipo]

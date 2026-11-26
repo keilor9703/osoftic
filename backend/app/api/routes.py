@@ -92,7 +92,7 @@ class NovedadIn(BaseModel):
 
 @router.get("/novedades", tags=["novedades"])
 def novedades_list(tipo: str | None = None, estado: str | None = Query(None, description="activas|vigente|por_vencer|vencida"),
-                   q: str | None = None, sort: str = "fin", order: str = "asc", hoy: date = Depends(fecha_corte),
+                   q: str | None = None, sort: str = "jerarquia", order: str = "asc", hoy: date = Depends(fecha_corte),
                    ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     return nov.listar(ctx, ctx.registros(hoy), tipo=tipo, estado=estado, q=q, sort=sort, order=order)
 

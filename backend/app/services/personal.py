@@ -40,7 +40,10 @@ def listar(ctx: Context, registros: list[dict], *, q=None, grado=None, categoria
     if sort:
         if sort not in ctx.columnas:
             raise ValidationFailed(f"No se puede ordenar por '{sort}'")
-        out = sorted(out, key=lambda r: _sort_key(r["datos"].get(sort)), reverse=(order == "desc"))
+        if sort == c["grado"]:  # el grado se ordena por jerarquía, no alfabéticamente
+            out = sorted(out, key=lambda r: (r["rango"], r["_row"]), reverse=(order == "desc"))
+        else:
+            out = sorted(out, key=lambda r: _sort_key(r["datos"].get(sort)), reverse=(order == "desc"))
     total = len(out)
     size = max(1, min(size, 500))
     ini = (max(page, 1) - 1) * size
@@ -49,19 +52,20 @@ def listar(ctx: Context, registros: list[dict], *, q=None, grado=None, categoria
 
 def facetas(ctx: Context, registros: list[dict]) -> dict:
     c = ctx.reglas.columnas
-    def vals(col):
+    def vals(col, jerarquico=False):
         s = {}
         for r in registros:
             v = r["datos"].get(col)
             if v is not None:
                 s[v] = s.get(v, 0) + 1
-        return [{"valor": k, "cantidad": n} for k, n in sorted(s.items(), key=lambda x: str(x[0]))]
+        items = s.items() if jerarquico else sorted(s.items(), key=lambda x: str(x[0]))  # registros ya vienen en jerarquía
+        return [{"valor": k, "cantidad": n} for k, n in items]
     novs = {}
     for r in registros:
         if r["novedad"]["texto"]:
             novs[r["novedad"]["texto"]] = novs.get(r["novedad"]["texto"], 0) + 1
     return {
-        "grado": vals(c["grado"]), "grupo": vals(c["grupo"]), "aptitud": vals(c["aptitud"]),
+        "grado": vals(c["grado"], True), "grupo": vals(c["grupo"]), "aptitud": vals(c["aptitud"]),
         "turno": vals(c["turno"]),
         "novedad": [{"valor": k, "cantidad": n} for k, n in sorted(novs.items())],
         "novedad_tipo": [{"valor": t["id"], "nombre": t["nombre"]} for t in ctx.reglas.tipos.values()],

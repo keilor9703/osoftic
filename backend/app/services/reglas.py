@@ -41,6 +41,15 @@ class Reglas:
     dias_proximas: int
     aptitud_excluyente: set
     partes: dict
+    jerarquia: dict = field(default_factory=dict)
+
+    # --- jerarquía ----------------------------------------------------------
+    def rango(self, grado) -> int:
+        """0..n-1 según jerarquía; civiles después; grado desconocido al final."""
+        g = norm(grado)
+        if g in self.jerarquia:
+            return self.jerarquia[g]
+        return len(self.jerarquia) if self.categoria_de(g) == "civiles" else len(self.jerarquia) + 1
 
     # --- clasificación de grado -------------------------------------------
     def categoria_de(self, grado) -> str | None:
@@ -88,4 +97,5 @@ def load_reglas(path: Path) -> Reglas:
         dias_proximas=nov.get("dias_proximas_a_vencer", 7),
         aptitud_excluyente={norm(a) for a in raw.get("aptitud_excluyente", [])},
         partes={p["id"]: p for p in raw["partes"]},
+        jerarquia={norm(g): i for i, g in enumerate(raw.get("jerarquia", []))},
     )

@@ -179,3 +179,16 @@ def test_relacion_del_parte_agrupada_por_categoria_y_coincide_con_cifras(client)
     assert cats == sorted(cats, key=orden.index)
     for c, n in zip(orden, r["parte"]["valores"]):
         assert cats.count(c) == n
+
+
+def test_listados_en_orden_jerarquico(client):
+    grados = lambda items: [f["datos"]["GR"] for f in items]
+    esperado = ["TC", "MY", "IT", "SI", "SI", "PT", "PT", "PP", "ADS17", "PRO04", "ZZ"]   # el archivo trae PT, PP, PT
+    assert grados(client.get("/api/personal" + Q + "&size=500").json()["items"]) == esperado
+    assert grados(client.get("/api/partes/efectiva" + Q).json()["funcionarios"]) == esperado
+    assert grados(client.get("/api/novedades" + Q + "&estado=").json()["items"]) == ["MY", "SI", "SI", "PT", "PT", "PP", "PRO04"]
+    r = client.get("/api/personal" + Q + "&sort=GR&order=desc&size=500").json()["items"]
+    assert grados(r)[0] == "ZZ" and grados(r)[-1] == "TC"
+    assert [g["valor"] for g in client.get("/api/personal/facetas" + Q).json()["grado"]] == ["TC", "MY", "IT", "SI", "PT", "PP", "ADS17", "PRO04", "ZZ"]
+    d = dash(client)["graficos"]["por_grado"]
+    assert [g["nombre"] for g in d] == ["TC", "MY", "IT", "SI", "PT", "PP", "ADS17", "PRO04", "ZZ"]

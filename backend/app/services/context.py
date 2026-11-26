@@ -33,8 +33,11 @@ class Context:
         hoy = hoy or date.today()
         snap = self.repo.snapshot()
         c = self.reglas.columnas
-        return [enriquecer(r, rec, self.reglas, hoy) for r, rec in snap["rows"]
-                if rec.get(c["nombre"]) is not None or rec.get(c["grado"]) is not None]
+        out = [enriquecer(r, rec, self.reglas, hoy) for r, rec in snap["rows"]
+               if rec.get(c["nombre"]) is not None or rec.get(c["grado"]) is not None]
+        # Orden institucional por jerarquía; dentro del grado, el orden del Excel
+        out.sort(key=lambda r: (r["rango"], r["_row"]))
+        return out
 
     def obtener(self, id_: str, hoy: date | None = None) -> dict:
         for r in self.registros(hoy):

@@ -40,6 +40,11 @@ categorias:
     # Códigos como ADS17, PRO04, TEA21: prefijo letras + 2 dígitos (año)
     patrones: ["^(ASE|PRO|TEA|TES|ADS|APA)\\d{2}$"]
 
+# ---- Jerarquía: orden de TODOS los listados (de mayor a menor) -----------
+# Los no uniformados (civiles) van después; un grado desconocido, al final.
+# Dentro de un mismo grado se conserva el orden del Excel.
+jerarquia: [GR, CR, TC, MY, CT, TE, ST, CM, IJ, IT, SI, PT, PP]
+
 # ---- Novedades: tipos y efecto sobre la fuerza disponible --------------
 # Se evalúan EN ORDEN; gana la primera coincidencia (regex sobre texto
 # normalizado: mayúsculas, sin tildes).
