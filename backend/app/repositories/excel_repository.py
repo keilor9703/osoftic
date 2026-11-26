@@ -6,7 +6,6 @@
   respaldo previo, archivo temporal + reemplazo atómico y verificación de
   integridad antes de reemplazar el original.
 """
-import fcntl
 import hashlib
 import json
 import os
@@ -39,6 +38,26 @@ def to_json(v):
     if isinstance(v, (datetime, date)):
         return v.date().isoformat() if isinstance(v, datetime) else v.isoformat()
     return v
+
+
+try:  # bloqueo de archivo multiplataforma
+    import fcntl
+
+    def _lock_fh(fh):
+        fcntl.flock(fh, fcntl.LOCK_EX)
+
+    def _unlock_fh(fh):
+        fcntl.flock(fh, fcntl.LOCK_UN)
+except ImportError:  # Windows
+    import msvcrt
+
+    def _lock_fh(fh):
+        fh.write("0"); fh.flush(); fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+
+    def _unlock_fh(fh):
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 class ExcelRepository:
@@ -99,11 +118,11 @@ class ExcelRepository:
     def _file_lock(self):
         lockpath = self.path.with_suffix(".lock")
         with self._lock, open(lockpath, "w") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            _lock_fh(fh)
             try:
                 yield
             finally:
-                fcntl.flock(fh, fcntl.LOCK_UN)
+                _unlock_fh(fh)
 
     def coerce(self, columna: str, valor):
         """Convierte lo recibido por la API al tipo que corresponde a la columna."""
@@ -184,7 +203,10 @@ class ExcelRepository:
         wb.close()
         try:
             self._verify(tmp, snap, sheets_before, plan)
-            os.replace(tmp, self.path)  # reemplazo atómico
+            try:
+                os.replace(tmp, self.path)  # reemplazo atómico
+            except PermissionError:
+                raise IntegrityError("No se pudo guardar: el archivo Excel está abierto en otro programa. Ciérrelo e intente de nuevo.")
         finally:
             tmp.unlink(missing_ok=True)
 
