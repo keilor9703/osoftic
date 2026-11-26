@@ -26,6 +26,7 @@ export interface Dashboard {
     evolucion_suficiente: boolean
   }
   alertas: Record<string, { total: number; items: Brief[] }>
+  filtros: { activos: Record<string, unknown>; total_sin_filtrar: number; total_filtrado: number }
 }
 export interface Facetas {
   grado: { valor: string; cantidad: number }[]; grupo: { valor: string; cantidad: number }[]

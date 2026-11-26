@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from ..core.config import Settings
 from ..core.security import ROLE_PERMISSIONS, authenticate, create_token
-from ..services import dashboard as dash, export as exp, novedades as nov, partes, personal
+from ..services import dashboard as dash, export as exp, filtros as flt, novedades as nov, partes, personal
 from ..services.context import Context
 from .deps import current_user, fecha_corte, get_ctx, require_permission
 
@@ -41,24 +41,33 @@ def health():
     return {"status": "ok"}
 
 
+def filtros_dep(q: str | None = None, grado: str | None = None, categoria: str | None = None,
+                grupo: str | None = None, aptitud: str | None = None, turno: str | None = None,
+                novedad: str | None = None, novedad_tipo: str | None = None, estado_novedad: str | None = None,
+                disponible: str | None = None) -> flt.Filtros:
+    """Filtros combinables (valores múltiples separados por '|')."""
+    return flt.construir(q, grado, categoria, grupo, aptitud, turno, novedad, novedad_tipo, estado_novedad, disponible)
+
+
 # ------------------------------------------------------------ dashboard
 @router.get("/dashboard", tags=["dashboard"])
-def dashboard(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
-    return dash.construir(ctx, ctx.registros(hoy), hoy)
+def dashboard(hoy: date = Depends(fecha_corte), f: flt.Filtros = Depends(filtros_dep),
+              ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    todos = ctx.registros(hoy)
+    sel = flt.aplicar(todos, f, ctx.reglas)
+    res = dash.construir(ctx, sel, hoy)
+    res["filtros"] = {"activos": f.activos(), "total_sin_filtrar": len(todos), "total_filtrado": len(sel)}
+    return res
 
 
 # ------------------------------------------------------------- personal
 @router.get("/personal", tags=["personal"])
-def personal_list(q: str | None = None, grado: str | None = None, categoria: str | None = None,
-                  grupo: str | None = None, aptitud: str | None = None, turno: str | None = None,
-                  novedad: str | None = None, novedad_tipo: str | None = None, disponible: bool | None = None,
-                  estado_novedad: str | None = None, sort: str | None = None, order: str = Query("asc", pattern="^(asc|desc)$"),
+def personal_list(f: flt.Filtros = Depends(filtros_dep), sort: str | None = None,
+                  order: str = Query("asc", pattern="^(asc|desc)$"),
                   page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=500),
                   hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
-    return personal.listar(ctx, ctx.registros(hoy), q=q, grado=grado, categoria=categoria, grupo=grupo,
-                           aptitud=aptitud, turno=turno, novedad=novedad, novedad_tipo=novedad_tipo,
-                           disponible=disponible, estado_novedad=estado_novedad, sort=sort, order=order,
-                           page=page, size=size)
+    sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
+    return personal.listar(ctx, sel, sort=sort, order=order, page=page, size=size)
 
 
 @router.get("/personal/facetas", tags=["personal"])
@@ -93,8 +102,11 @@ class NovedadIn(BaseModel):
 @router.get("/novedades", tags=["novedades"])
 def novedades_list(tipo: str | None = None, estado: str | None = Query(None, description="activas|vigente|por_vencer|vencida"),
                    q: str | None = None, sort: str = "jerarquia", order: str = "asc", hoy: date = Depends(fecha_corte),
-                   ctx: Context = Depends(get_ctx), user=Depends(current_user)):
-    return nov.listar(ctx, ctx.registros(hoy), tipo=tipo, estado=estado, q=q, sort=sort, order=order)
+                   f: flt.Filtros = Depends(filtros_dep), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    f.q = None  # aquí 'q' busca por nombre o texto de novedad (lo resuelve nov.listar)
+    f.valores.pop("novedad_tipo", None); f.valores.pop("estado_novedad", None)  # los gestionan 'tipo' y 'estado'
+    sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
+    return nov.listar(ctx, sel, tipo=tipo, estado=estado, q=q, sort=sort, order=order)
 
 
 @router.put("/novedades/{id_}", tags=["novedades"])
@@ -129,8 +141,12 @@ def partes_criterios(ctx: Context = Depends(get_ctx), user=Depends(current_user)
 
 @router.get("/partes/{criterio}", tags=["partes"])
 def partes_consultar(criterio: str, valor: str | None = None, hoy: date = Depends(fecha_corte),
-                     ctx: Context = Depends(get_ctx), user=Depends(current_user)):
-    return partes.consultar(ctx.registros(hoy), ctx.reglas, criterio, valor)
+                     f: flt.Filtros = Depends(filtros_dep), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    """Parte de un criterio combinado con filtros adicionales (Y entre campos, O dentro de un campo)."""
+    sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
+    res = partes.consultar(sel, ctx.reglas, criterio, valor)
+    res["filtros"] = f.activos()
+    return res
 
 
 @router.get("/reglas", tags=["partes"])
@@ -150,9 +166,11 @@ def export_excel(bg: BackgroundTasks, ctx: Context = Depends(get_ctx), user=Depe
 
 @router.get("/export/parte/{criterio}", tags=["exportacion"])
 def export_parte(criterio: str, valor: str | None = None, hoy: date = Depends(fecha_corte),
-                 ctx: Context = Depends(get_ctx), user=Depends(require_permission("exportar"))):
-    res = partes.consultar(ctx.registros(hoy), ctx.reglas, criterio, valor)
-    titulo = res["criterio"]["nombre"] + (f" - {valor}" if valor else "") + f" ({hoy.isoformat()})"
+                 f: flt.Filtros = Depends(filtros_dep), ctx: Context = Depends(get_ctx), user=Depends(require_permission("exportar"))):
+    sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
+    res = partes.consultar(sel, ctx.reglas, criterio, valor)
+    extra = "; ".join(f"{k}: {','.join(map(str, v)) if isinstance(v, list) else v}" for k, v in f.activos().items())
+    titulo = res["criterio"]["nombre"] + (f" - {valor}" if valor else "") + (f" [{extra}]" if extra else "") + f" ({hoy.isoformat()})"
     data = exp.listado_xlsx(ctx, titulo, res["parte"], res["funcionarios"])
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="parte_{criterio}.xlsx"'})
 

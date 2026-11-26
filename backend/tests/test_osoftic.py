@@ -192,3 +192,42 @@ def test_listados_en_orden_jerarquico(client):
     assert [g["valor"] for g in client.get("/api/personal/facetas" + Q).json()["grado"]] == ["TC", "MY", "IT", "SI", "PT", "PP", "ADS17", "PRO04", "ZZ"]
     d = dash(client)["graficos"]["por_grado"]
     assert [g["nombre"] for g in d] == ["TC", "MY", "IT", "SI", "PT", "PP", "ADS17", "PRO04", "ZZ"]
+
+
+# ------------------------------------------------ filtros combinados (Y entre campos, O dentro de un campo)
+def test_filtros_combinados_turno_categoria_novedad(client):
+    r = client.get("/api/personal" + Q + "&turno=A&categoria=nivel_ejecutivo&novedad=con").json()
+    assert r["total"] == 1 and r["items"][0]["datos"]["APELLIDOS Y NOMBRES"] == "DELTA CUATRO"
+    assert r["parte"]["efectiva"]["valores"] == [0, 1, 0, 0, 0]
+    assert r["parte"]["disponible"]["valores"] == [0, 0, 0, 0, 0]      # el curso lo excluye
+    assert r["parte"]["novedades"]["valores"] == [0, 1, 0, 0, 0]
+
+
+def test_valores_multiples_dentro_de_un_campo(client):
+    assert client.get("/api/personal" + Q + "&turno=A|B").json()["total"] == 8      # turno A o B
+    assert client.get("/api/personal" + Q + "&turno=A|B&grupo=GUSOF").json()["total"] == 5
+    r = client.get("/api/personal" + Q + "&novedad=VACACIONES|INCAPACIDAD TOTAL").json()
+    assert r["total"] == 3
+
+
+def test_parte_con_varios_filtros_a_la_vez(client):
+    r = client.get("/api/partes/disponible" + Q + "&turno=A|B&categoria=oficiales").json()
+    assert r["parte"]["total"] == 1 and r["parte"]["valores"] == [1, 0, 0, 0, 0]   # ALFA; BRAVO está de vacaciones
+    r = client.get("/api/partes/novedades" + Q + "&grupo=GUSAP&turno=B|C").json()
+    assert r["parte"]["total"] == 2 and r["filtros"] == {"grupo": ["GUSAP"], "turno": ["B", "C"]}
+    r = client.get("/api/partes/por_grupo" + Q + "&valor=GUSOF&turno=A&categoria=civiles|patrulleros_policia").json()
+    assert r["parte"]["valores"] == [0, 0, 0, 1, 1]
+
+
+def test_dashboard_filtrado_recalcula_todo(client):
+    d = client.get("/api/dashboard" + Q + "&grupo=GUSOF&turno=A").json()
+    assert d["kpis"]["fuerza_efectiva"] == 4 and d["filtros"]["total_filtrado"] == 4 and d["filtros"]["total_sin_filtrar"] == 11
+    assert d["partes"]["efectiva"]["sin_clasificar"] == 1
+    assert sum(g["disponibles"] + g["novedades"] for g in d["graficos"]["por_grupo"]) == 4
+
+
+def test_exportar_parte_filtrado(client):
+    r = client.get("/api/export/parte/efectiva" + Q + "&turno=A&categoria=oficiales")
+    (client.tmp / "f.xlsx").write_bytes(r.content)
+    ws = openpyxl.load_workbook(client.tmp / "f.xlsx").active
+    assert ws["B2"].value == "1-0-0-0-0" and "turno: A" in ws["A1"].value

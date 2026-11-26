@@ -10,33 +10,10 @@ def _sort_key(v):
     return (0, v if isinstance(v, (int, float)) else norm(v))
 
 
-def listar(ctx: Context, registros: list[dict], *, q=None, grado=None, categoria=None, grupo=None,
-           aptitud=None, turno=None, novedad=None, novedad_tipo=None, disponible=None,
-           estado_novedad=None, sort=None, order="asc", page=1, size=25) -> dict:
+def listar(ctx: Context, registros: list[dict], *, sort=None, order="asc", page=1, size=25) -> dict:
+    """Ordena y pagina registros YA filtrados (ver services.filtros). Incluye el parte del conjunto filtrado."""
     c = ctx.reglas.columnas
     out = registros
-    if q:
-        t = norm(q)
-        out = [r for r in out if t in norm(r["datos"].get(c["nombre"])) or t in norm(r["datos"].get(c["cedula"]))]
-    def eq(col, val):
-        return lambda r: norm(r["datos"].get(col)) == norm(val)
-    for col, val in (("grado", grado), ("grupo", grupo), ("aptitud", aptitud), ("turno", turno)):
-        if val:
-            out = list(filter(eq(c[col], val), out))
-    if categoria:
-        out = [r for r in out if r["categoria"] == categoria]
-    if novedad == "con":
-        out = [r for r in out if r["novedad"]["texto"]]
-    elif novedad == "sin":
-        out = [r for r in out if not r["novedad"]["texto"]]
-    elif novedad:
-        out = [r for r in out if norm(r["novedad"]["texto"]) == norm(novedad)]
-    if novedad_tipo:
-        out = [r for r in out if r["novedad"]["tipo"] == novedad_tipo]
-    if estado_novedad:
-        out = [r for r in out if r["novedad"]["estado"] == estado_novedad]
-    if disponible is not None:
-        out = [r for r in out if r["disponible"] == disponible]
     if sort:
         if sort not in ctx.columnas:
             raise ValidationFailed(f"No se puede ordenar por '{sort}'")
@@ -47,7 +24,17 @@ def listar(ctx: Context, registros: list[dict], *, q=None, grado=None, categoria
     total = len(out)
     size = max(1, min(size, 500))
     ini = (max(page, 1) - 1) * size
-    return {"total": total, "page": page, "size": size, "items": out[ini:ini + size]}
+    return {"total": total, "page": page, "size": size, "items": out[ini:ini + size],
+            "parte": resumen_partes(ctx, registros)}
+
+
+def resumen_partes(ctx: Context, registros: list[dict]) -> dict:
+    """Los tres partes institucionales calculados sobre el conjunto dado."""
+    from . import partes
+    R = ctx.reglas
+    return {"efectiva": partes.contar(registros, R),
+            "disponible": partes.contar([r for r in registros if r["disponible"]], R),
+            "novedades": partes.contar([r for r in registros if r["con_novedad"]], R)}
 
 
 def facetas(ctx: Context, registros: list[dict]) -> dict:

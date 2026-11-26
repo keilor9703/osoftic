@@ -3,10 +3,11 @@ import { Box, Button, Chip, MenuItem, Paper, Table, TableBody, TableCell, TableC
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
 import { api, download, errMsg } from '../api'
 import { useAuth } from '../auth'
-import type { Funcionario, Parte } from '../types'
+import type { Facetas, Funcionario, Parte } from '../types'
 import Chart from '../components/Chart'
 import ParteDisplay from '../components/ParteDisplay'
 import { ErrorBox, EstadoChip, Panel } from '../components/ui'
+import FilterBar, { useFilters } from '../filters'
 import { C, CAT_COLORS, CAT_COLORS_DARK } from '../theme'
 
 interface Criterio { id: string; nombre: string; descripcion?: string; parametro?: string | null }
@@ -16,6 +17,8 @@ interface Res {
 
 export default function Partes() {
   const { fecha, can } = useAuth()
+  const f = useFilters()
+  const [fac, setFac] = useState<Facetas | null>(null)
   const [crit, setCrit] = useState<Criterio[]>([]); const [id, setId] = useState('disponible'); const [valor, setValor] = useState('')
   const [res, setRes] = useState<Res | null>(null); const [catSel, setCatSel] = useState(''); const [err, setErr] = useState('')
   const th = useTheme()
@@ -24,14 +27,15 @@ export default function Partes() {
   const CATS = dark ? CAT_COLORS_DARK : CAT_COLORS
   const actual = crit.find((c) => c.id === id)
 
+  useEffect(() => { api.get('/personal/facetas', { params: { fecha } }).then((r) => setFac(r.data)).catch(() => {}) }, [fecha])
   useEffect(() => { api.get('/partes/criterios').then((r) => setCrit(r.data)).catch((e) => setErr(errMsg(e))) }, [])
   useEffect(() => {
     if (!actual) return
     if (actual.parametro && !valor) { // listar valores disponibles sin pedir parte
-      api.get(`/partes/${id}`, { params: { fecha, valor: '__' } }).then((r) => setRes(r.data)).catch(() => {}); return
+      api.get(`/partes/${id}`, { params: { ...f.params, fecha, valor: '__' } }).then((r) => setRes(r.data)).catch(() => {}); return
     }
-    api.get(`/partes/${id}`, { params: { fecha, valor: valor || undefined } }).then((r) => { setRes(r.data); setErr('') }).catch((e) => setErr(errMsg(e)))
-  }, [id, valor, fecha, actual])
+    api.get(`/partes/${id}`, { params: { ...f.params, fecha, valor: valor || undefined } }).then((r) => { setRes(r.data); setErr('') }).catch((e) => setErr(errMsg(e)))
+  }, [id, valor, fecha, actual, f.key])
 
   const opt = useMemo(() => res && ({
     textStyle: { fontFamily: 'Inter' }, tooltip: { trigger: 'axis' as const }, grid: { left: 40, right: 10, top: 20, bottom: 40 },
@@ -47,7 +51,7 @@ export default function Partes() {
 
   const lista = (res?.funcionarios ?? []).filter((f) => !catSel || f.categoria === catSel)
   const necesitaValor = !!actual?.parametro && !valor
-  const exportar = () => download(`/export/parte/${id}`, { fecha, valor: valor || undefined }, `parte_${id}.xlsx`).catch((e) => setErr(errMsg(e)))
+  const exportar = () => download(`/export/parte/${id}`, { ...f.params, fecha, valor: valor || undefined }, `parte_${id}.xlsx`).catch((e) => setErr(errMsg(e)))
 
   return (
     <Box sx={{ display: 'grid', gap: 2.5 }}>
@@ -64,6 +68,7 @@ export default function Partes() {
         <Box sx={{ flex: 1 }} />
         {can('exportar') && <Button startIcon={<DownloadIcon />} variant="outlined" onClick={exportar} disabled={necesitaValor}>Exportar a Excel</Button>}
       </Paper>
+      <FilterBar f={f} fac={fac} />
       {actual?.descripcion && <Typography color="text.secondary" sx={{ mt: -1 }}>{actual.descripcion}</Typography>}
 
       {necesitaValor ? <Typography color="text.secondary">Seleccione un valor para calcular el parte.</Typography> : res && (

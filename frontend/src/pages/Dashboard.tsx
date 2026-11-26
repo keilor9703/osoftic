@@ -4,10 +4,11 @@ import { Alert, Box, Button, Chip, CircularProgress, LinearProgress, Paper, Typo
 import WarningAmberIcon from '@mui/icons-material/WarningAmberRounded'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
-import type { Dashboard as D } from '../types'
+import type { Dashboard as D, Facetas } from '../types'
 import Chart from '../components/Chart'
 import ParteDisplay from '../components/ParteDisplay'
 import { ErrorBox, Panel, fmtFecha } from '../components/ui'
+import FilterBar, { useFilters } from '../filters'
 import { C, CAT_COLORS, CAT_COLORS_DARK } from '../theme'
 
 export default function Dashboard() {
@@ -17,13 +18,17 @@ export default function Dashboard() {
   const dark = th.palette.mode === 'dark'
   const bc = th.palette.background.paper
   const CATS = dark ? CAT_COLORS_DARK : CAT_COLORS
+  const f = useFilters()
   const [d, setD] = useState<D | null>(null)
+  const [fac, setFac] = useState<Facetas | null>(null)
   const [err, setErr] = useState('')
+  useEffect(() => { api.get('/personal/facetas', { params: { fecha } }).then((r) => setFac(r.data)).catch(() => {}) }, [fecha])
   useEffect(() => {
     setErr('')
-    api.get('/dashboard', { params: { fecha } }).then((r) => setD(r.data)).catch((e) => setErr(errMsg(e)))
-  }, [fecha])
-  const go = (q: Record<string, string>) => nav('/personal?' + new URLSearchParams(q).toString())
+    api.get('/dashboard', { params: { fecha, ...f.params } }).then((r) => setD(r.data)).catch((e) => setErr(errMsg(e)))
+  }, [fecha, f.key])
+  // los accesos a Personal conservan los filtros activos y los afinan con lo pulsado
+  const go = (q: Record<string, string>) => nav('/personal?' + new URLSearchParams(Object.entries({ ...f.params, ...q }).filter(([, v]) => v) as [string, string][]).toString())
 
   const opts = useMemo((): Record<string, any> | null => {
     if (!d) return null
@@ -68,6 +73,12 @@ export default function Dashboard() {
 
   return (
     <Box sx={{ display: 'grid', gap: 2.5 }}>
+      <FilterBar f={f} fac={fac} />
+      {d.filtros.total_filtrado !== d.filtros.total_sin_filtrar && (
+        <Alert severity="info" variant="outlined" action={<Button size="small" onClick={f.clear}>Ver todo</Button>}>
+          Vista filtrada: <b>{d.filtros.total_filtrado}</b> de {d.filtros.total_sin_filtrar} funcionarios. Partes, indicadores y gráficos corresponden solo a este conjunto.
+        </Alert>
+      )}
       {/* HERO: los partes */}
       <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: '1.35fr 1fr' } }}>
         <Paper sx={{ p: { xs: 2.5, md: 3.5 }, color: '#fff', position: 'relative', overflow: 'hidden',
