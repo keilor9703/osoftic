@@ -62,12 +62,12 @@ export default function FuncionarioDrawer({ f, columnas, onClose, onSaved }: Pro
               <TextField key={c} size="small" label={c} value={vals[c] ?? ''} type={FECHAS.includes(c) ? 'date' : 'text'}
                 InputLabelProps={FECHAS.includes(c) ? { shrink: true } : undefined}
                 onChange={(e) => setVals((v) => ({ ...v, [c]: e.target.value }))} disabled={!editable || BLOQ.includes(c)}
-                sx={NOVEDAD_COLS.includes(c) ? { '& .MuiOutlinedInput-root': { bgcolor: '#f6f9fc' } } : undefined}
+                sx={NOVEDAD_COLS.includes(c) ? { '& .MuiOutlinedInput-root': { bgcolor: 'action.hover' } } : undefined}
                 helperText={cambios.includes(c) ? 'Modificado' : undefined} />
             ))}
           </Box>
           {editable && (
-            <Box sx={{ p: 2, borderTop: '1px solid #dde3ea', display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+            <Box sx={{ p: 2, borderTop: 1, borderColor: 'divider', display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
               <Button onClick={onClose}>Cerrar</Button>
               <Button variant="contained" disabled={!cambios.length || busy} onClick={guardar}>Guardar {cambios.length ? `(${cambios.length})` : ''}</Button>
             </Box>

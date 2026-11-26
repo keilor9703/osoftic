@@ -40,12 +40,12 @@ export default function Novedades() {
     <Box sx={{ display: 'grid', gap: 2 }}>
       <ErrorBox msg={err} />
       {msg && <Alert severity="success" onClose={() => setMsg('')}>{msg}. Partes e indicadores recalculados.</Alert>}
-      <Paper variant="outlined" sx={{ p: 2, borderColor: C.line, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+      <Paper variant="outlined" sx={{ p: 2, borderColor: 'divider', display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         <ToggleButtonGroup size="small" exclusive value={estado} onChange={(_, v) => v !== null && setEstado(v)}>
           <ToggleButton value="activas">Activas</ToggleButton><ToggleButton value="por_vencer">Por vencer</ToggleButton>
           <ToggleButton value="vencida">Vencidas</ToggleButton><ToggleButton value="">Todas</ToggleButton>
         </ToggleButtonGroup>
-        <TextField size="small" placeholder="Buscar funcionario o novedad" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240, bgcolor: '#fff' }}
+        <TextField size="small" placeholder="Buscar funcionario o novedad" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240, bgcolor: 'background.paper' }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
         <Box sx={{ flex: 1 }} />
         {puede && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDlg({ open: true, f: null })} sx={{ bgcolor: C.green }}>Registrar novedad</Button>}
@@ -55,7 +55,7 @@ export default function Novedades() {
         {tipos.map((t) => <Chip key={t.id} label={t.nombre} onClick={() => setTipo(t.id === tipo ? '' : t.id)} variant={tipo === t.id ? 'filled' : 'outlined'}
           sx={{ borderColor: t.color, ...(tipo === t.id ? { bgcolor: t.color, color: '#fff' } : { color: t.color }) }} />)}
       </Box>
-      <Paper variant="outlined" sx={{ borderColor: C.line }}>
+      <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
         <Box sx={{ px: 2, pt: 1.5 }}><Typography sx={{ fontWeight: 600 }}>{items.length} novedades</Typography></Box>
         <TableContainer sx={{ maxHeight: '64vh' }}>
           <Table size="small" stickyHeader>

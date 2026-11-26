@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Box, Button, Chip, CircularProgress, LinearProgress, Paper, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, LinearProgress, Paper, Typography, useTheme } from '@mui/material'
 import WarningAmberIcon from '@mui/icons-material/WarningAmberRounded'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
@@ -8,11 +8,15 @@ import type { Dashboard as D } from '../types'
 import Chart from '../components/Chart'
 import ParteDisplay from '../components/ParteDisplay'
 import { ErrorBox, Panel, fmtFecha } from '../components/ui'
-import { C, CAT_COLORS } from '../theme'
+import { C, CAT_COLORS, CAT_COLORS_DARK } from '../theme'
 
 export default function Dashboard() {
   const { fecha } = useAuth()
   const nav = useNavigate()
+  const th = useTheme()
+  const dark = th.palette.mode === 'dark'
+  const bc = th.palette.background.paper
+  const CATS = dark ? CAT_COLORS_DARK : CAT_COLORS
   const [d, setD] = useState<D | null>(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -26,27 +30,27 @@ export default function Dashboard() {
     const g = d.graficos
     const base = { textStyle: { fontFamily: 'Inter' }, tooltip: { trigger: 'item' as const } }
     return {
-      categoria: { ...base, color: CAT_COLORS, legend: { bottom: 0, type: 'scroll' as const, textStyle: { fontSize: 11 } },
-        series: [{ type: 'pie', radius: ['48%', '72%'], center: ['50%', '45%'], label: { show: false }, itemStyle: { borderColor: '#fff', borderWidth: 3 },
+      categoria: { ...base, color: CATS, legend: { bottom: 0, type: 'scroll' as const, textStyle: { fontSize: 11 } },
+        series: [{ type: 'pie', radius: ['48%', '72%'], center: ['50%', '45%'], label: { show: false }, itemStyle: { borderColor: bc, borderWidth: 3 },
           data: g.por_categoria.map((c) => ({ name: c.nombre, value: c.cantidad, id: c.id })) }] },
       grado: { ...base, grid: { left: 40, right: 10, top: 20, bottom: 55 }, tooltip: { trigger: 'axis' as const },
         xAxis: { type: 'category' as const, data: g.por_grado.map((x) => x.nombre), axisLabel: { fontSize: 11, interval: 0, rotate: 45 } }, yAxis: { type: 'value' as const },
         series: [{ type: 'bar', barMaxWidth: 28, label: { show: true, position: 'top', fontSize: 10 },
-          data: g.por_grado.map((x) => ({ value: x.cantidad, itemStyle: { color: CAT_COLORS[d.kpis.categorias.findIndex((c) => c.id === x.categoria)] ?? '#9aa5b1', borderRadius: [4, 4, 0, 0] } })) }] },
+          data: g.por_grado.map((x) => ({ value: x.cantidad, itemStyle: { color: CATS[d.kpis.categorias.findIndex((c) => c.id === x.categoria)] ?? '#9aa5b1', borderRadius: [4, 4, 0, 0] } })) }] },
       grupo: { ...base, tooltip: { trigger: 'axis' as const, axisPointer: { type: 'shadow' as const } }, legend: { top: 0 },
         grid: { left: 70, right: 20, top: 34, bottom: 20 }, yAxis: { type: 'category' as const, inverse: true, data: g.por_grupo.map((x) => x.nombre) }, xAxis: { type: 'value' as const },
-        series: [{ name: 'Disponibles', type: 'bar', stack: 't', color: C.green, data: g.por_grupo.map((x) => x.disponibles) },
+        series: [{ name: 'Disponibles', type: 'bar', stack: 't', color: dark ? '#3fb58a' : C.green, data: g.por_grupo.map((x) => x.disponibles) },
           { name: 'Con novedad', type: 'bar', stack: 't', color: C.red, data: g.por_grupo.map((x) => x.novedades) }] },
       dispvs: { ...base, color: [C.green, C.red], legend: { bottom: 0, textStyle: { fontSize: 11 } },
-        series: [{ type: 'pie', radius: ['48%', '72%'], center: ['50%', '45%'], startAngle: 200, itemStyle: { borderColor: '#fff', borderWidth: 3 },
+        series: [{ type: 'pie', radius: ['48%', '72%'], center: ['50%', '45%'], startAngle: 200, itemStyle: { borderColor: bc, borderWidth: 3 },
           label: { formatter: '{c}\n({d}%)', fontSize: 12, fontWeight: 600 }, data: g.disponibles_vs_novedades.map((x) => ({ name: x.nombre, value: x.cantidad })) }] },
-      tipos: { ...base, legend: { bottom: 0, type: 'scroll' as const, textStyle: { fontSize: 11 } }, series: [{ type: 'pie', radius: ['0%', '66%'], center: ['50%', '44%'], roseType: 'radius' as const, itemStyle: { borderRadius: 5, borderColor: '#fff', borderWidth: 2 },
+      tipos: { ...base, legend: { bottom: 0, type: 'scroll' as const, textStyle: { fontSize: 11 } }, series: [{ type: 'pie', radius: ['0%', '66%'], center: ['50%', '44%'], roseType: 'radius' as const, itemStyle: { borderRadius: 5, borderColor: bc, borderWidth: 2 },
         label: { formatter: '{c}', fontSize: 12, fontWeight: 600 }, data: g.novedades_por_tipo.map((x) => ({ name: x.nombre, value: x.cantidad, id: x.id, itemStyle: { color: x.color } })) }] },
       evol: { ...base, tooltip: { trigger: 'axis' as const }, grid: { left: 40, right: 20, top: 20, bottom: 30 },
         xAxis: { type: 'category' as const, data: g.evolucion_novedades.map((x) => x.fecha) }, yAxis: { type: 'value' as const, minInterval: 1 },
         series: [{ type: 'line', smooth: true, areaStyle: { opacity: 0.15 }, color: C.blue, data: g.evolucion_novedades.map((x) => x.cambios) }] },
     }
-  }, [d])
+  }, [d, dark])
 
   if (err) return <ErrorBox msg={err} />
   if (!d || !opts) return <Box sx={{ display: 'grid', placeItems: 'center', height: 300 }}><CircularProgress /></Box>
@@ -75,10 +79,10 @@ export default function Dashboard() {
             </Box>
             <Chip label={`${k.fuerza_disponible} de ${k.fuerza_efectiva}`} sx={{ bgcolor: 'rgba(255,255,255,.12)', color: '#fff', fontWeight: 700 }} />
           </Box>
-          <Box sx={{ my: 2.2 }}><ParteDisplay parte={d.partes.disponible} onSelect={(c) => go({ categoria: c, disponible: 'true' })} /></Box>
+          <Box sx={{ my: 2.2 }}><ParteDisplay onDark parte={d.partes.disponible} onSelect={(c) => go({ categoria: c, disponible: 'true' })} /></Box>
           <Box sx={{ borderTop: '1px solid rgba(255,255,255,.14)', pt: 2 }}>
             <Typography sx={{ fontSize: 12, letterSpacing: 2, opacity: 0.7, fontWeight: 600, mb: 1 }}>FUERZA EFECTIVA</Typography>
-            <ParteDisplay parte={d.partes.efectiva} size="md" onSelect={(c) => go({ categoria: c })} />
+            <ParteDisplay onDark parte={d.partes.efectiva} size="md" onSelect={(c) => go({ categoria: c })} />
           </Box>
         </Paper>
 
@@ -88,7 +92,7 @@ export default function Dashboard() {
               <Typography sx={{ fontSize: 52, fontWeight: 800, color: pctColor, lineHeight: 1 }}>{pct}%</Typography>
               <Typography color="text.secondary" sx={{ fontSize: 13 }}>del personal disponible</Typography>
             </Box>
-            <LinearProgress variant="determinate" value={pct} sx={{ height: 10, borderRadius: 5, mt: 1.5, bgcolor: '#e6ebf0', '& .MuiLinearProgress-bar': { bgcolor: pctColor, borderRadius: 5 } }} />
+            <LinearProgress variant="determinate" value={pct} sx={{ height: 10, borderRadius: 5, mt: 1.5, bgcolor: 'action.selected', '& .MuiLinearProgress-bar': { bgcolor: pctColor, borderRadius: 5 } }} />
             <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1.5, fontSize: 13 }}>
               <span onClick={() => go({ disponible: 'false' })} style={{ cursor: 'pointer', color: C.red, fontWeight: 600 }}>{k.fuera_de_disponibilidad} fuera de disponibilidad</span>
               <span onClick={() => nav('/novedades')} style={{ cursor: 'pointer', color: C.blue, fontWeight: 600 }}>{k.con_novedad} con novedad</span>
@@ -107,11 +111,11 @@ export default function Dashboard() {
           const disp = d.partes.disponible.categorias[i].cantidad
           return (
             <Paper key={c.id} variant="outlined" onClick={() => go({ categoria: c.id })}
-              sx={{ p: 2, cursor: 'pointer', borderColor: C.line, borderTop: `4px solid ${CAT_COLORS[i]}`, '&:hover': { boxShadow: 3 } }}>
+              sx={{ p: 2, cursor: 'pointer', borderColor: 'divider', borderTop: `4px solid ${CATS[i]}`, '&:hover': { boxShadow: 3 } }}>
               <Typography sx={{ fontSize: 12, color: 'text.secondary', fontWeight: 600 }}>{c.nombre}</Typography>
               <Typography sx={{ fontSize: 34, fontWeight: 800, lineHeight: 1.15 }}>{c.cantidad}</Typography>
               <LinearProgress variant="determinate" value={c.cantidad ? (100 * disp) / c.cantidad : 0}
-                sx={{ height: 5, borderRadius: 3, bgcolor: '#e6ebf0', '& .MuiLinearProgress-bar': { bgcolor: CAT_COLORS[i] } }} />
+                sx={{ height: 5, borderRadius: 3, bgcolor: 'action.selected', '& .MuiLinearProgress-bar': { bgcolor: CATS[i] } }} />
               <Typography sx={{ fontSize: 11, color: 'text.secondary', mt: 0.5 }}>{disp} disponibles</Typography>
             </Paper>
           )

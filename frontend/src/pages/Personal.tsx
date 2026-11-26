@@ -38,7 +38,7 @@ export default function Personal() {
 
   const activos = FILTROS.filter((k) => sp.get(k) && k !== 'q')
   const sel_ = (k: string, label: string, opts: { valor: string; nombre?: string; cantidad?: number }[]) => (
-    <TextField select size="small" label={label} value={sp.get(k) ?? ''} onChange={(e) => set(k, e.target.value)} sx={{ minWidth: 140, bgcolor: '#fff' }}>
+    <TextField select size="small" label={label} value={sp.get(k) ?? ''} onChange={(e) => set(k, e.target.value)} sx={{ minWidth: 140, bgcolor: 'background.paper' }}>
       <MenuItem value="">Todos</MenuItem>
       {opts.map((o) => <MenuItem key={o.valor} value={o.valor}>{o.nombre ?? o.valor}{o.cantidad != null ? ` (${o.cantidad})` : ''}</MenuItem>)}
     </TextField>
@@ -47,8 +47,8 @@ export default function Personal() {
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
       <ErrorBox msg={err} />
-      <Paper variant="outlined" sx={{ p: 2, borderColor: C.line, display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField size="small" placeholder="Buscar por nombre o cédula" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 260, bgcolor: '#fff' }}
+      <Paper variant="outlined" sx={{ p: 2, borderColor: 'divider', display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+        <TextField size="small" placeholder="Buscar por nombre o cédula" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 260, bgcolor: 'background.paper' }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
         {fac && <>
           {sel_('categoria', 'Categoría', fac.categoria)}
@@ -59,14 +59,14 @@ export default function Personal() {
           {sel_('novedad', 'Novedad', [{ valor: 'con', nombre: 'Con novedad' }, { valor: 'sin', nombre: 'Sin novedad' }, ...fac.novedad])}
           {sel_('novedad_tipo', 'Tipo novedad', fac.novedad_tipo)}
         </>}
-        <TextField select size="small" label="Disponibilidad" value={sp.get('disponible') ?? ''} onChange={(e) => set('disponible', e.target.value)} sx={{ minWidth: 150, bgcolor: '#fff' }}>
+        <TextField select size="small" label="Disponibilidad" value={sp.get('disponible') ?? ''} onChange={(e) => set('disponible', e.target.value)} sx={{ minWidth: 150, bgcolor: 'background.paper' }}>
           <MenuItem value="">Todos</MenuItem><MenuItem value="true">Disponibles</MenuItem><MenuItem value="false">Fuera de disponibilidad</MenuItem>
         </TextField>
         {(activos.length > 0 || q) && <Button onClick={() => { setQ(''); setSp({}, { replace: true }) }}>Limpiar</Button>}
       </Paper>
       {sp.get('estado_novedad') && <Box><Chip label={`Estado de novedad: ${sp.get('estado_novedad')}`} onDelete={() => set('estado_novedad', '')} /></Box>}
 
-      <Paper variant="outlined" sx={{ borderColor: C.line }}>
+      <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
         <Box sx={{ px: 2, pt: 1.5 }}><Typography sx={{ fontWeight: 600 }}>{data.total} funcionarios</Typography></Box>
         <TableContainer sx={{ maxHeight: '62vh' }}>
           <Table size="small" stickyHeader>

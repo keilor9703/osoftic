@@ -13,7 +13,7 @@ export default function Auditoria() {
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
       <ErrorBox msg={err} />
-      <Paper variant="outlined" sx={{ borderColor: C.line }}>
+      <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
         <Box sx={{ px: 2, pt: 1.5 }}><Typography sx={{ fontWeight: 600 }}>{total} cambios registrados</Typography></Box>
         <TableContainer sx={{ maxHeight: '68vh' }}>
           <Table size="small" stickyHeader>

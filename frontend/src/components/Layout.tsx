@@ -9,6 +9,7 @@ import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import LogoutIcon from '@mui/icons-material/LogoutOutlined'
 import MenuIcon from '@mui/icons-material/Menu'
 import { useAuth, hoyISO } from '../auth'
+import ModeToggle from './ModeToggle'
 import { C } from '../theme'
 
 const W = 244
@@ -63,14 +64,15 @@ export default function Layout() {
       <Drawer variant={mobile ? 'temporary' : 'permanent'} open={mobile ? open : true} onClose={() => setOpen(false)}
         sx={{ width: mobile ? 0 : W, '& .MuiDrawer-paper': { width: W, border: 0 } }}>{menu}</Drawer>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <AppBar position="sticky" elevation={0} sx={{ bgcolor: 'rgba(255,255,255,.92)', backdropFilter: 'blur(8px)', color: 'text.primary', borderBottom: `1px solid ${C.line}` }}>
+        <AppBar position="sticky" elevation={0} sx={{ bgcolor: 'background.paper', color: 'text.primary', borderBottom: 1, borderColor: 'divider' }}>
           <Toolbar sx={{ gap: 1.5 }}>
             {mobile && <IconButton onClick={() => setOpen(true)}><MenuIcon /></IconButton>}
             <Typography variant="h6" sx={{ flex: 1 }}>{titulo}</Typography>
             <Tooltip title="Fecha de corte con que se calculan vigencias y partes">
               <TextField size="small" type="date" label="Fecha de corte" value={fecha} onChange={(e) => setFecha(e.target.value || hoyISO())}
-                InputLabelProps={{ shrink: true }} sx={{ width: 170, bgcolor: '#fff' }} />
+                InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />
             </Tooltip>
+            <ModeToggle />
           </Toolbar>
         </AppBar>
         <Box component="main" sx={{ p: { xs: 2, md: 3 }, maxWidth: 1700, mx: 'auto' }}><Outlet /></Box>
