@@ -1,0 +1,70 @@
+from collections import Counter
+from datetime import date
+
+from . import partes
+from .context import Context
+
+
+def _top(counter: Counter, extra=None):
+    return [{"nombre": k, "cantidad": v, **(extra or {})} for k, v in sorted(counter.items(), key=lambda x: (-x[1], str(x[0])))]
+
+
+def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
+    R, c = ctx.reglas, ctx.reglas.columnas
+    efectiva = partes.contar(registros, R)
+    disp = partes.contar([r for r in registros if r["disponible"]], R)
+    nov = partes.contar([r for r in registros if r["con_novedad"]], R)
+    n, nd, nn = len(registros), sum(r["disponible"] for r in registros), sum(r["con_novedad"] for r in registros)
+
+    por_grado = Counter(r["datos"].get(c["grado"]) or "SIN GRADO" for r in registros)
+    # orden por categoría y luego cantidad
+    orden_cat = {k.id: i for i, k in enumerate(R.categorias)}
+    cat_de_grado = {r["datos"].get(c["grado"]) or "SIN GRADO": r["categoria"] for r in registros}
+    grados = sorted(por_grado, key=lambda g: (orden_cat.get(cat_de_grado[g], 99), -por_grado[g]))
+
+    grupos = {}
+    for r in registros:
+        g = r["datos"].get(c["grupo"]) or "SIN GRUPO"
+        d = grupos.setdefault(g, {"nombre": g, "disponibles": 0, "novedades": 0})
+        d["disponibles" if r["disponible"] else "novedades"] += 1
+    grupos = sorted(grupos.values(), key=lambda d: -(d["disponibles"] + d["novedades"]))
+
+    tipos = Counter(r["novedad"]["tipo"] for r in registros if r["con_novedad"])
+    detalle = Counter(r["novedad"]["texto"] for r in registros if r["con_novedad"])
+
+    alertas = {
+        "vencidas": [r for r in registros if r["novedad"]["estado"] == "vencida"],
+        "por_vencer": [r for r in registros if r["novedad"]["estado"] == "por_vencer"],
+        "novedad_sin_clasificar": [r for r in registros if r["novedad"]["tipo"] == "SIN_CLASIFICAR"],
+        "grado_sin_clasificar": [r for r in registros if r["categoria"] is None],
+        "novedad_sin_fecha": [r for r in registros if r["novedad"]["texto"] and not r["novedad"]["fin"]],
+    }
+    brief = lambda r: {"id": r["id"], "nombre": ctx.nombre_de(r), "grado": r["datos"].get(c["grado"]),
+                       "novedad": r["novedad"]["texto"], "fin": r["novedad"]["fin"],
+                       "dias_restantes": r["novedad"]["dias_restantes"]}
+
+    hist = ctx.audit.cambios_novedad_por_dia(c["novedad"])
+    return {
+        "fecha_corte": hoy.isoformat(),
+        "kpis": {
+            "fuerza_efectiva": n, "fuerza_disponible": nd, "con_novedad": nn,
+            "fuera_de_disponibilidad": n - nd,
+            "porcentaje_disponibilidad": round(100 * nd / n, 1) if n else 0,
+            "categorias": efectiva["categorias"],
+        },
+        "partes": {"efectiva": efectiva, "disponible": disp, "novedades": nov},
+        "graficos": {
+            "por_categoria": efectiva["categorias"],
+            "por_grado": [{"nombre": g, "cantidad": por_grado[g], "categoria": cat_de_grado[g]} for g in grados],
+            "por_grupo": grupos,
+            "disponibles_vs_novedades": [
+                {"nombre": "Disponibles", "cantidad": nd, "filtro": {"disponible": True}},
+                {"nombre": "Fuera de disponibilidad", "cantidad": n - nd, "filtro": {"disponible": False}}],
+            "novedades_por_tipo": [{"nombre": R.tipos[k]["nombre"], "id": k, "color": R.tipos[k]["color"], "cantidad": v}
+                                   for k, v in sorted(tipos.items(), key=lambda x: -x[1])],
+            "novedades_detalle": _top(detalle),
+            "evolucion_novedades": [{"fecha": d, "cambios": k} for d, k in hist],
+            "evolucion_suficiente": len(hist) >= 2,
+        },
+        "alertas": {k: {"total": len(v), "items": [brief(r) for r in v[:30]]} for k, v in alertas.items()},
+    }

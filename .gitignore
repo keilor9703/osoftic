@@ -1,0 +1,14 @@
+# Datos reales del personal: NUNCA al repositorio
+data/*.xlsx
+data/backups/
+data/*.db
+data/*.lock
+*.xlsx
+!backend/tests/fixtures/*.xlsx
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+.env
+*.tsbuildinfo

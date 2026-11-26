@@ -1,0 +1,172 @@
+import shutil
+from collections import Counter
+
+import openpyxl
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import ROOT
+from app.core.errors import ValidationFailed
+from app.services.reglas import load_reglas
+from tests.conftest import HOY
+
+Q = f"?fecha={HOY}"
+
+
+def dash(c):
+    return c.get("/api/dashboard" + Q).json()
+
+
+# ---------------------------------------------------------------- reglas
+def test_reglas_reales_sin_grado_duplicado():
+    r = load_reglas(ROOT / "backend/config/reglas.yaml")
+    todos = [g for c in r.categorias for g in c.grados]
+    assert len(todos) == len(set(todos))
+    assert [r.categoria_de(g) for g in ("TC", "SI", "PT", "PP", "ADS17", "XX")] == [
+        "oficiales", "nivel_ejecutivo", "patrulleros", "patrulleros_policia", "civiles", None]
+
+
+def test_grado_en_dos_categorias_se_rechaza(tmp_path):
+    p = tmp_path / "r.yaml"
+    txt = (ROOT / "backend/config/reglas.yaml").read_text().replace("grados: [PT]", "grados: [PT, SI]")
+    p.write_text(txt)
+    with pytest.raises(ValidationFailed):
+        load_reglas(p)
+
+
+# ------------------------------------------------------- cálculo del parte
+def test_parte_efectiva_coincide_con_conteo_independiente_pandas(client):
+    df = pd.read_excel(client.xlsx, sheet_name="OFTIC 2026").dropna(subset=["APELLIDOS Y NOMBRES"])
+    g = Counter(df["GR"])
+    esperado = [g["TC"] + g["MY"], g["IT"] + g["SI"], g["PT"], g["PP"], g["ADS17"] + g["PRO04"]]
+    d = dash(client)
+    assert d["partes"]["efectiva"]["valores"] == esperado
+    assert d["partes"]["efectiva"]["sin_clasificar"] == 1      # grado "ZZ" no se cuenta en las 5 cifras
+    assert d["kpis"]["fuerza_efectiva"] == len(df)
+
+
+def test_disponible_novedades_y_efectos(client):
+    d = dash(client)
+    # Excluyen: MY vacaciones, SI curso, PT incapacidad, PT novedad rara (prudente).
+    # No excluyen: responsable TIC, gestación en casa, vacaciones vencida (2025), espacio en blanco.
+    assert d["partes"]["disponible"]["valores"] == [1, 2, 0, 1, 2]
+    assert d["kpis"]["fuerza_disponible"] == 11 - 4
+    nov = {k: v["total"] for k, v in d["alertas"].items()}
+    assert nov["vencidas"] == 1 and nov["novedad_sin_clasificar"] == 1 and nov["grado_sin_clasificar"] == 1
+    assert d["kpis"]["porcentaje_disponibilidad"] == round(100 * 7 / 11, 1)
+
+
+def test_espacio_en_blanco_no_es_novedad(client):
+    p = client.get("/api/personal" + Q + "&q=CHARLIE").json()["items"][0]
+    assert p["novedad"]["texto"] is None and p["disponible"]
+
+
+def test_sin_duplicados_en_listado(client):
+    ids = [r["id"] for r in client.get("/api/personal" + Q + "&size=500").json()["items"]]
+    assert len(ids) == len(set(ids)) == 11
+
+
+def test_criterios_dinamicos(client):
+    r = client.get("/api/partes/vacaciones" + Q).json()
+    assert r["parte"]["total"] == 1 and r["parte"]["valores"][0] == 1  # solo la vigente
+    r = client.get("/api/partes/por_grupo" + Q + "&valor=gudes").json()
+    assert r["parte"]["total"] == 2
+    assert client.get("/api/partes/por_grupo" + Q).status_code == 422
+    assert client.get("/api/partes/no_existe" + Q).status_code == 404
+
+
+# -------------------------------------------------- filtros y paginación
+def test_filtros_orden_paginacion(client):
+    r = client.get("/api/personal" + Q + "&grupo=GUSOF&sort=APELLIDOS Y NOMBRES&order=desc&size=2&page=1").json()
+    assert r["total"] == 6 and len(r["items"]) == 2
+    nombres = [x["datos"]["APELLIDOS Y NOMBRES"] for x in r["items"]]
+    assert nombres == sorted(nombres, reverse=True)
+    assert client.get("/api/personal" + Q + "&turno=B").json()["total"] == 3  # "B " normalizado
+    assert client.get("/api/personal" + Q + "&disponible=false").json()["total"] == 4
+
+
+# ------------------------------------------------- edición y concurrencia
+def test_editar_novedad_recalcula_y_audita(client):
+    ant = dash(client)["kpis"]["fuerza_disponible"]
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    r = client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "VACACIONES",
+                                                     "inicio": "2026-10-01", "dias": 15})
+    assert r.status_code == 200, r.text
+    assert dash(client)["kpis"]["fuerza_disponible"] == ant - 1
+    assert r.json()["funcionario"]["novedad"]["fin"] == "2026-10-16"
+    a = client.get("/api/auditoria").json()
+    campos = {x["campo"]: x for x in a["items"]}
+    assert campos["NOVEDAD"]["valor_anterior"] is None and campos["NOVEDAD"]["valor_nuevo"] == "VACACIONES"
+    assert campos["NOVEDAD"]["usuario"] == "admin" and campos["DIAS NOVEDAD"]["valor_nuevo"] == "15"
+    # finalizar
+    p = client.get(f"/api/personal/{p['id']}" + Q).json()
+    f = client.post(f"/api/novedades/{p['id']}/finalizar", json={"version": p["version"]})
+    assert f.status_code == 200 and dash(client)["kpis"]["fuerza_disponible"] == ant
+
+
+def test_conflicto_de_version_409(client):
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    ok = client.patch(f"/api/personal/{p['id']}", json={"version": p["version"], "cambios": {"CELULAR": "3001112233"}})
+    assert ok.status_code == 200
+    viejo = client.patch(f"/api/personal/{p['id']}", json={"version": p["version"], "cambios": {"CELULAR": "999"}})
+    assert viejo.status_code == 409
+
+
+def test_cambio_externo_en_excel_se_detecta(client):
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    wb = openpyxl.load_workbook(client.xlsx); wb["OFTIC 2026"]["F2"] = 123; wb.save(client.xlsx)  # alguien edita el Excel
+    r = client.patch(f"/api/personal/{p['id']}", json={"version": p["version"], "cambios": {"RH": "O+"}})
+    assert r.status_code == 409
+
+
+def test_validaciones(client):
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    bad = lambda body: client.patch(f"/api/personal/{p['id']}", json={"version": p["version"], "cambios": body}).status_code
+    assert bad({"COLUMNA_INVENTADA": "x"}) == 422
+    assert bad({"No.": 99}) == 422                       # no editable
+    assert bad({"NACIMIENTO": "no-es-fecha"}) == 422
+    assert bad({"CÉDULA": 1002}) == 422                  # duplicada
+    assert client.put(f"/api/novedades/{p['id']}", json={"texto": "X", "inicio": "2026-10-10", "fin": "2026-10-01"}).status_code == 422
+
+
+# ---------------------------------------------------- integridad del Excel
+def test_escritura_conserva_estructura_y_hace_respaldo(client):
+    antes = openpyxl.load_workbook(client.xlsx)
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "COMISION EN X", "inicio": "2026-10-01", "dias": 5})
+    despues = openpyxl.load_workbook(client.xlsx)
+    assert [(s.title, s.sheet_state) for s in antes] == [(s.title, s.sheet_state) for s in despues]
+    a, b = antes["OFTIC 2026"], despues["OFTIC 2026"]
+    assert [c.value for c in a[1]] == [c.value for c in b[1]]
+    assert a.dimensions == b.dimensions and b.auto_filter.ref == a.auto_filter.ref and b.freeze_panes == "A2"
+    assert b.column_dimensions["C"].width == 33
+    assert b["S2"].number_format == "dd/mm/yyyy"          # formato de fecha preservado
+    cambiadas = [(c.coordinate) for ra, rb in zip(a.iter_rows(), b.iter_rows()) for c, d in zip(ra, rb) if c.value != d.value]
+    assert set(cambiadas) == {"R2", "S2", "T2", "U2"}      # solo las celdas de la novedad
+    assert len(list((client.tmp / "bk").glob("*.xlsx"))) == 1
+    assert not list(client.tmp.glob(".*.tmp.xlsx"))
+
+
+def test_exportaciones(client):
+    r = client.get("/api/export/excel")
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    r = client.get("/api/export/parte/disponible" + Q)
+    assert r.status_code == 200
+    (client.tmp / "x.xlsx").write_bytes(r.content)
+    ws = openpyxl.load_workbook(client.tmp / "x.xlsx").active
+    assert ws["B2"].value == "1-2-0-1-2"
+
+
+# ------------------------------------------------------- seguridad
+def test_autenticacion_y_permisos(env):
+    app, *_ = env
+    c = TestClient(app)
+    assert c.get("/api/dashboard").status_code == 401
+    assert c.post("/api/auth/login", json={"username": "admin", "password": "mala"}).status_code == 401
+    t = c.post("/api/auth/login", json={"username": "consulta", "password": "consulta2026"}).json()["access_token"]
+    h = {"Authorization": f"Bearer {t}"}
+    assert c.get("/api/dashboard", headers=h).status_code == 200
+    assert c.patch("/api/personal/1001", json={"cambios": {"RH": "O+"}}, headers=h).status_code == 403
+    assert c.get("/api/auditoria", headers=h).status_code == 403
+    assert c.get("/api/dashboard", headers={"Authorization": "Bearer basura"}).status_code == 401

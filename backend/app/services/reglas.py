@@ -1,0 +1,91 @@
+"""Carga y validación de reglas institucionales (reglas.yaml)."""
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from ..core.errors import ValidationFailed
+
+
+def norm(text) -> str:
+    """Mayúsculas, sin tildes, espacios colapsados. Base de toda comparación de texto."""
+    if text is None:
+        return ""
+    t = unicodedata.normalize("NFKD", str(text))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", t).strip().upper()
+
+
+@dataclass
+class Categoria:
+    id: str
+    nombre: str
+    grados: list
+    patrones: list = field(default_factory=list)
+
+
+@dataclass
+class Reglas:
+    raw: dict
+    hoja: str
+    columnas: dict
+    columnas_fecha: list
+    columnas_no_editables: list
+    categorias: list
+    tipos: dict
+    reglas_novedad: list
+    efecto_defecto: str
+    vencidas_no_excluyen: bool
+    dias_proximas: int
+    aptitud_excluyente: set
+    partes: dict
+
+    # --- clasificación de grado -------------------------------------------
+    def categoria_de(self, grado) -> str | None:
+        g = norm(grado)
+        for c in self.categorias:
+            if g in c.grados or any(p.search(g) for p in c.patrones):
+                return c.id
+        return None
+
+    # --- clasificación de novedad -----------------------------------------
+    def clasificar_novedad(self, texto) -> tuple[str, str]:
+        """Devuelve (tipo, efecto) para un texto de novedad no vacío."""
+        t = norm(texto)
+        for patron, tipo, efecto in self.reglas_novedad:
+            if patron.search(t):
+                return tipo, efecto
+        return "SIN_CLASIFICAR", self.efecto_defecto
+
+
+def load_reglas(path: Path) -> Reglas:
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    cats, vistos = [], {}
+    for c in raw["categorias"]:
+        grados = [norm(g) for g in c.get("grados", [])]
+        for g in grados:
+            if g in vistos:  # un grado no puede contarse en dos categorías
+                raise ValidationFailed(f"El grado {g} está en dos categorías: {vistos[g]} y {c['id']}")
+            vistos[g] = c["id"]
+        cats.append(Categoria(c["id"], c["nombre"], grados, [re.compile(p) for p in c.get("patrones", [])]))
+    nov = raw["novedades"]
+    tipos = {t["id"]: t for t in nov["tipos"]}
+    reglas = []
+    for r in nov["reglas"]:
+        if r["tipo"] not in tipos:
+            raise ValidationFailed(f"Regla de novedad con tipo desconocido: {r['tipo']}")
+        if r["efecto"] not in ("excluye", "no_excluye"):
+            raise ValidationFailed(f"Efecto inválido: {r['efecto']}")
+        reglas.append((re.compile(norm(r["patron"])), r["tipo"], r["efecto"]))
+    x = raw["excel"]
+    return Reglas(
+        raw=raw, hoja=x["hoja"], columnas=x["columnas"], columnas_fecha=x.get("columnas_fecha", []),
+        columnas_no_editables=x.get("columnas_no_editables", []), categorias=cats, tipos=tipos,
+        reglas_novedad=reglas, efecto_defecto=nov.get("efecto_por_defecto", "excluye"),
+        vencidas_no_excluyen=nov.get("vencidas_no_excluyen", True),
+        dias_proximas=nov.get("dias_proximas_a_vencer", 7),
+        aptitud_excluyente={norm(a) for a in raw.get("aptitud_excluyente", [])},
+        partes={p["id"]: p for p in raw["partes"]},
+    )

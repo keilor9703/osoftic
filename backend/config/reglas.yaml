@@ -1,0 +1,95 @@
+# =====================================================================
+# OSOFTIC - Reglas institucionales configurables (sin tocar el código)
+# Todos los nombres de columna son los REALES de la hoja del Excel.
+# =====================================================================
+
+excel:
+  hoja: "OFTIC 2026"
+  # Columnas reales usadas por el sistema (se validan al arrancar).
+  columnas:
+    grado: "GR"
+    nombre: "APELLIDOS Y NOMBRES"
+    cedula: "CÉDULA"
+    grupo: "GRUPO"
+    aptitud: "APTITUD"
+    turno: "T. DESCANSO"
+    novedad: "NOVEDAD"
+    novedad_inicio: "INICIO NOVEDAD"
+    novedad_dias: "DIAS NOVEDAD"
+    novedad_fin: "PRESENTACIÓN"     # = INICIO + DIAS (verificado en el archivo)
+  columnas_fecha: ["NACIMIENTO", "INICIO NOVEDAD", "PRESENTACIÓN"]
+  columnas_no_editables: ["No."]
+
+# ---- Categorías del parte (orden = posición en las cinco cifras) -------
+categorias:
+  - id: oficiales
+    nombre: Oficiales
+    grados: [GR, CR, TC, MY, CT, TE, ST]
+  - id: nivel_ejecutivo
+    nombre: Nivel Ejecutivo
+    grados: [CM, IJ, IT, SI]
+  - id: patrulleros
+    nombre: Patrulleros
+    grados: [PT]
+  - id: patrulleros_policia
+    nombre: Patrulleros de Policía
+    grados: [PP]
+  - id: civiles
+    nombre: No uniformados
+    grados: []
+    # Códigos como ADS17, PRO04, TEA21: prefijo letras + 2 dígitos (año)
+    patrones: ["^(ASE|PRO|TEA|TES|ADS|APA)\\d{2}$"]
+
+# ---- Novedades: tipos y efecto sobre la fuerza disponible --------------
+# Se evalúan EN ORDEN; gana la primera coincidencia (regex sobre texto
+# normalizado: mayúsculas, sin tildes).
+# efecto: excluye     -> el funcionario NO cuenta en la fuerza disponible
+#         no_excluye  -> sigue disponible (novedad administrativa)
+novedades:
+  efecto_por_defecto: excluye     # novedad no reconocida: criterio prudente
+  tipos:
+    - { id: VACACIONES,    nombre: Vacaciones,    color: "#2e7d9a" }
+    - { id: PERMISO,       nombre: Permiso,       color: "#c98a1b" }
+    - { id: INCAPACIDAD,   nombre: Incapacidad,   color: "#b5483d" }
+    - { id: COMISION,      nombre: Comisión,      color: "#6b5ca5" }
+    - { id: CAPACITACION,  nombre: Capacitación,  color: "#3f8f6b" }
+    - { id: DESCANSO,      nombre: Descanso,      color: "#7a8794" }
+    - { id: ADMINISTRATIVA, nombre: Administrativa (sigue en servicio), color: "#5b7a99" }
+    - { id: SIN_CLASIFICAR, nombre: Sin clasificar, color: "#9aa5b1" }
+  reglas:
+    - { patron: "GESTACION.*TRABAJO EN CASA", tipo: ADMINISTRATIVA, efecto: no_excluye }
+    - { patron: "GESTACION.*VACACIONES",      tipo: VACACIONES,     efecto: excluye }
+    - { patron: "^COMISION .* A GUSOF",       tipo: ADMINISTRATIVA, efecto: no_excluye }  # personal de otra unidad comisionado a OFTIC
+    - { patron: "^RESPONSABLE TIC",           tipo: ADMINISTRATIVA, efecto: no_excluye }
+    - { patron: "VACACION",                   tipo: VACACIONES,     efecto: excluye }
+    - { patron: "INCAPACIDAD",                tipo: INCAPACIDAD,    efecto: excluye }
+    - { patron: "^CURSO|CAPACITACION",        tipo: CAPACITACION,   efecto: excluye }
+    - { patron: "^PERMISO",                   tipo: PERMISO,        efecto: excluye }
+    - { patron: "COMISION",                   tipo: COMISION,       efecto: excluye }
+    - { patron: "DESCANSO",                   tipo: DESCANSO,       efecto: excluye }
+
+  # Una novedad con fecha de fin (PRESENTACIÓN) anterior a la fecha de
+  # consulta se considera VENCIDA: no excluye, pero se alerta para que el
+  # Oficial de Semana la cierre o actualice. Poner false para ignorarlo.
+  vencidas_no_excluyen: true
+  dias_proximas_a_vencer: 7
+
+# Aptitudes que excluyen de la fuerza disponible (vacío = ninguna)
+aptitud_excluyente: []
+
+# ---- Criterios de consulta de partes (extensibles) ----------------------
+# filtros admitidos: disponible (bool), con_novedad (bool), tipos (lista de
+# tipos de novedad). 'parametro' = campo del Excel por el que se pide valor.
+partes:
+  - { id: efectiva,    nombre: Fuerza efectiva,   descripcion: "Todo el personal asignado" }
+  - { id: disponible,  nombre: Fuerza disponible, descripcion: "Personal sin novedad que lo excluya", filtros: { disponible: true } }
+  - { id: novedades,   nombre: Parte de novedades, descripcion: "Personal con novedad vigente", filtros: { con_novedad: true } }
+  - { id: no_disponible, nombre: Fuera de disponibilidad, descripcion: "Personal excluido de la fuerza disponible", filtros: { disponible: false } }
+  - { id: vacaciones,  nombre: Personal de vacaciones, filtros: { tipos: [VACACIONES] } }
+  - { id: permiso,     nombre: Personal en permiso,    filtros: { tipos: [PERMISO] } }
+  - { id: incapacitado, nombre: Personal incapacitado, filtros: { tipos: [INCAPACIDAD] } }
+  - { id: comision,    nombre: Personal en comisión,   filtros: { tipos: [COMISION] } }
+  - { id: capacitacion, nombre: Personal en capacitación, filtros: { tipos: [CAPACITACION] } }
+  - { id: por_grupo,   nombre: Personal por grupo,  parametro: grupo }
+  - { id: por_turno,   nombre: Personal por turno de descanso, parametro: turno }
+  - { id: por_aptitud, nombre: Personal por aptitud, parametro: aptitud }

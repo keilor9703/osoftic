@@ -1,0 +1,37 @@
+# OSOFTIC — Gestión y control del personal de OFTIC
+
+Plataforma web sobre el Excel institucional: calcula el **parte** (fuerza efectiva, disponible, novedades y otros criterios), permite consultar/editar personal y novedades, y exporta el Excel actualizado sin alterar su estructura.
+
+```
+backend/   FastAPI + pandas/openpyxl + JWT      (API REST en :8000)
+frontend/  React + TypeScript + MUI + ECharts   (UI en :5173)
+data/      OFTIC.xlsx, respaldos y auditoría    (NO se versiona: datos personales)
+docs/      Análisis del Excel y reglas de cálculo
+```
+
+## Puesta en marcha
+```bash
+# 1. Datos: copiar el Excel real
+cp /ruta/SEPTIEMBRE.xlsx data/OFTIC.xlsx
+
+# 2. Backend
+cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+export OSOFTIC_JWT_SECRET="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+uvicorn app.main:app --port 8000
+
+# 3. Frontend (otra terminal)
+cd frontend && npm install && npm run dev      # http://localhost:5173
+```
+Usuarios de demostración: `oficial/oficial2026`, `admin/osoftic2026`, `consulta/consulta2026` (cambiables con `OSOFTIC_*_PASSWORD`). Documentación interactiva de la API: `http://localhost:8000/docs`.
+
+Pruebas: `cd backend && python -m pytest -q`.
+
+## Garantías sobre el Excel
+Solo se escriben las celdas modificadas; nunca se agregan, quitan ni renombran columnas u hojas. Cada escritura: bloqueo de archivo → verificación de versión de la fila (409 si otro la cambió, incluso editando el Excel a mano) → respaldo en `data/backups/` → archivo temporal → **verificación de integridad** (hojas, encabezados, nº de filas, valores) → reemplazo atómico. Toda modificación queda en auditoría (`data/audit.db`).
+
+## Configuración
+Reglas de grados, novedades y partes: `backend/config/reglas.yaml` (ver `docs/REGLAS_Y_ANALISIS_EXCEL.md`).
+Variables: `OSOFTIC_EXCEL_PATH`, `OSOFTIC_DATA_DIR`, `OSOFTIC_JWT_SECRET`, `OSOFTIC_JWT_MINUTES`.
+
+## Roles (preparados)
+`admin`, `oficial_semana`, `consulta`; permisos `leer/editar/novedades/exportar/auditoria` ya verificados en cada endpoint (`backend/app/core/security.py`).
