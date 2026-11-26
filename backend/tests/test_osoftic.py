@@ -170,3 +170,12 @@ def test_autenticacion_y_permisos(env):
     assert c.patch("/api/personal/1001", json={"cambios": {"RH": "O+"}}, headers=h).status_code == 403
     assert c.get("/api/auditoria", headers=h).status_code == 403
     assert c.get("/api/dashboard", headers={"Authorization": "Bearer basura"}).status_code == 401
+
+
+def test_relacion_del_parte_agrupada_por_categoria_y_coincide_con_cifras(client):
+    r = client.get("/api/partes/efectiva" + Q).json()
+    cats = [f["categoria"] for f in r["funcionarios"]]
+    orden = ["oficiales", "nivel_ejecutivo", "patrulleros", "patrulleros_policia", "civiles", None]
+    assert cats == sorted(cats, key=orden.index)
+    for c, n in zip(orden, r["parte"]["valores"]):
+        assert cats.count(c) == n

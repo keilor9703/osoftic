@@ -53,6 +53,9 @@ def consultar(registros, reglas: Reglas, criterio_id: str, valor: str | None = N
     if not crit:
         raise NotFound(f"Criterio de parte desconocido: {criterio_id}")
     sel = filtrar(registros, crit, valor, reglas)
+    # Relación agrupada como el parte: por categoría (orden de las 5 cifras) y luego orden del Excel
+    orden = {c.id: i for i, c in enumerate(reglas.categorias)}
+    sel = sorted(sel, key=lambda r: (orden.get(r["categoria"], 99), r["_row"]))
     parametro = crit.get("parametro")
     valores = None
     if parametro:

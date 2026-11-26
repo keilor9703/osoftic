@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Box, Button, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography, useTheme } from '@mui/material'
+import { Box, Button, Chip, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography, useTheme } from '@mui/material'
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
 import { api, download, errMsg } from '../api'
 import { useAuth } from '../auth'
@@ -17,7 +17,7 @@ interface Res {
 export default function Partes() {
   const { fecha, can } = useAuth()
   const [crit, setCrit] = useState<Criterio[]>([]); const [id, setId] = useState('disponible'); const [valor, setValor] = useState('')
-  const [res, setRes] = useState<Res | null>(null); const [err, setErr] = useState('')
+  const [res, setRes] = useState<Res | null>(null); const [catSel, setCatSel] = useState(''); const [err, setErr] = useState('')
   const th = useTheme()
   const dark = th.palette.mode === 'dark'
   const bc = th.palette.background.paper
@@ -45,6 +45,7 @@ export default function Partes() {
       data: [{ name: 'Disponibles', value: d }, { name: 'Fuera de disp.', value: res.funcionarios.length - d }] }] }
   }, [res, dark])
 
+  const lista = (res?.funcionarios ?? []).filter((f) => !catSel || f.categoria === catSel)
   const necesitaValor = !!actual?.parametro && !valor
   const exportar = () => download(`/export/parte/${id}`, { fecha, valor: valor || undefined }, `parte_${id}.xlsx`).catch((e) => setErr(errMsg(e)))
 
@@ -52,7 +53,7 @@ export default function Partes() {
     <Box sx={{ display: 'grid', gap: 2.5 }}>
       <ErrorBox msg={err} />
       <Paper variant="outlined" sx={{ p: 2, borderColor: 'divider', display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField select size="small" label="Criterio de parte" value={id} onChange={(e) => { setId(e.target.value); setValor(''); setRes(null) }} sx={{ minWidth: 280, bgcolor: 'background.paper' }}>
+        <TextField select size="small" label="Criterio de parte" value={id} onChange={(e) => { setId(e.target.value); setValor(''); setRes(null); setCatSel('') }} sx={{ minWidth: 280, bgcolor: 'background.paper' }}>
           {crit.map((c) => <MenuItem key={c.id} value={c.id}>{c.nombre}</MenuItem>)}
         </TextField>
         {actual?.parametro && (
@@ -70,19 +71,23 @@ export default function Partes() {
           <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: '1.2fr 1fr 1fr' } }}>
             <Paper sx={{ p: 3, color: '#fff', background: `linear-gradient(150deg, ${C.navy}, ${C.navy2})` }}>
               <Typography sx={{ fontSize: 12, letterSpacing: 2, opacity: 0.7, fontWeight: 600 }}>{res.criterio.nombre.toUpperCase()}{valor ? ` · ${valor}` : ''}</Typography>
-              <Box sx={{ my: 2 }}><ParteDisplay onDark parte={res.parte} /></Box>
+              <Box sx={{ my: 2 }}><ParteDisplay onDark parte={res.parte} onSelect={(c) => setCatSel(catSel === c ? '' : c)} /></Box>
               <Typography sx={{ opacity: 0.8 }}>Total: <b>{res.parte.total}</b> funcionarios{res.parte.sin_clasificar ? ` · ${res.parte.sin_clasificar} con grado sin clasificar` : ''}</Typography>
             </Paper>
             <Panel title="Desglose por categoría">{opt && <Chart option={opt} height={230} />}</Panel>
             <Panel title="Disponibilidad dentro del parte">{optDisp && <Chart option={optDisp} height={230} />}</Panel>
           </Box>
           <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
-            <Box sx={{ px: 2, pt: 1.5 }}><Typography sx={{ fontWeight: 600 }}>Relación de funcionarios ({res.funcionarios.length})</Typography></Box>
+            <Box sx={{ px: 2, pt: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Typography sx={{ fontWeight: 600, mr: 1 }}>Relación de funcionarios ({lista.length})</Typography>
+              <Chip size="small" label={`Todos (${res.funcionarios.length})`} color={catSel ? 'default' : 'primary'} onClick={() => setCatSel('')} />
+              {res.parte.categorias.map((c) => <Chip key={c.id} size="small" label={`${c.nombre} (${c.cantidad})`} color={catSel === c.id ? 'primary' : 'default'} variant={catSel === c.id ? 'filled' : 'outlined'} onClick={() => setCatSel(catSel === c.id ? '' : c.id)} />)}
+            </Box>
             <TableContainer sx={{ maxHeight: '55vh' }}>
               <Table size="small" stickyHeader>
                 <TableHead><TableRow><TableCell>Grado</TableCell><TableCell>Funcionario</TableCell><TableCell>Cédula</TableCell><TableCell>Grupo</TableCell><TableCell>Turno</TableCell><TableCell>Novedad</TableCell><TableCell>Estado</TableCell></TableRow></TableHead>
                 <TableBody>
-                  {res.funcionarios.map((f) => (
+                  {lista.map((f) => (
                     <TableRow key={f.id} hover>
                       <TableCell sx={{ fontWeight: 700 }}>{f.datos['GR']}</TableCell><TableCell>{f.datos['APELLIDOS Y NOMBRES']}</TableCell><TableCell>{f.datos['CÉDULA']}</TableCell>
                       <TableCell>{f.datos['GRUPO'] ?? '—'}</TableCell><TableCell>{f.datos['T. DESCANSO'] ?? '—'}</TableCell><TableCell>{f.novedad.texto ?? '—'}</TableCell>
