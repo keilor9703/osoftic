@@ -7,6 +7,7 @@ import Personal from './pages/Personal'
 import Novedades from './pages/Novedades'
 import Partes from './pages/Partes'
 import Auditoria from './pages/Auditoria'
+import Archivo from './pages/Archivo'
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/novedades" element={<Novedades />} />
         <Route path="/partes" element={<Partes />} />
         <Route path="/auditoria" element={<Auditoria />} />
+        <Route path="/archivo" element={<Archivo />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

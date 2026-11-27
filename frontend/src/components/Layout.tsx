@@ -1,11 +1,13 @@
-import { useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AppBar, Avatar, Box, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, TextField, Toolbar, Tooltip, Typography, useMediaQuery } from '@mui/material'
 import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import PeopleIcon from '@mui/icons-material/GroupsOutlined'
 import EventNoteIcon from '@mui/icons-material/EventNoteOutlined'
 import QueryStatsIcon from '@mui/icons-material/QueryStatsOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
+import TableChartIcon from '@mui/icons-material/TableChartOutlined'
 import LogoutIcon from '@mui/icons-material/LogoutOutlined'
 import MenuIcon from '@mui/icons-material/Menu'
 import { useAuth, hoyISO } from '../auth'
@@ -19,6 +21,7 @@ const NAV = [
   { to: '/novedades', label: 'Novedades', icon: <EventNoteIcon />, perm: 'leer' },
   { to: '/partes', label: 'Consulta de partes', icon: <QueryStatsIcon />, perm: 'leer' },
   { to: '/auditoria', label: 'Auditoría', icon: <HistoryIcon />, perm: 'auditoria' },
+  { to: '/archivo', label: 'Archivo Excel', icon: <TableChartIcon />, perm: 'leer' },
 ]
 
 export default function Layout() {
@@ -26,6 +29,9 @@ export default function Layout() {
   const [open, setOpen] = useState(false)
   const mobile = useMediaQuery('(max-width:900px)')
   const loc = useLocation()
+  const nav = useNavigate()
+  // sin Excel cargado, todo conduce a la pantalla de carga
+  useEffect(() => { api.get('/archivo/estado').then((r) => { if (!r.data.cargado && loc.pathname !== '/archivo') nav('/archivo', { replace: true }) }).catch(() => {}) }, [loc.pathname])
   const titulo = NAV.find((n) => n.to === loc.pathname)?.label ?? ''
 
   const menu = (

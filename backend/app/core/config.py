@@ -18,11 +18,16 @@ class Settings:
     jwt_minutes: int = 480
     max_backups: int = 50
     cors_origins: tuple = ("http://localhost:5173", "http://127.0.0.1:5173")
+    production: bool = False
+    max_upload_mb: int = 15
 
 
 def load_settings() -> Settings:
     data = Path(os.getenv("OSOFTIC_DATA_DIR", ROOT / "data"))
+    production = os.getenv("OSOFTIC_ENV", "").lower() == "production"
     secret = os.getenv("OSOFTIC_JWT_SECRET")
+    if production and (not secret or len(secret) < 32):
+        raise RuntimeError("Producción: OSOFTIC_JWT_SECRET es obligatorio y debe tener al menos 32 caracteres")
     if not secret:
         warnings.warn("OSOFTIC_JWT_SECRET no definido: usando clave de DESARROLLO. No usar en producción.")
         secret = "dev-only-secret-change-me-0123456789abcdef"
@@ -34,4 +39,7 @@ def load_settings() -> Settings:
         jwt_secret=secret,
         jwt_minutes=int(os.getenv("OSOFTIC_JWT_MINUTES", "480")),
         max_backups=int(os.getenv("OSOFTIC_MAX_BACKUPS", "50")),
+        production=production,
+        cors_origins=tuple(o.strip().rstrip("/") for o in os.getenv("OSOFTIC_CORS_ORIGINS", "").split(",") if o.strip())
+        or Settings.__dataclass_fields__["cors_origins"].default,
     )

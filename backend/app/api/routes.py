@@ -1,13 +1,13 @@
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from ..core.config import Settings
-from ..core.security import ROLE_PERMISSIONS, authenticate, create_token
-from ..services import dashboard as dash, export as exp, filtros as flt, novedades as nov, partes, personal
+from ..core.security import ROLE_PERMISSIONS, authenticate, create_token, login_bloqueado, login_fallido, login_ok
+from ..services import archivo, dashboard as dash, export as exp, filtros as flt, novedades as nov, partes, personal
 from ..services.context import Context
 from .deps import current_user, fecha_corte, get_ctx, require_permission
 
@@ -22,10 +22,16 @@ class LoginIn(BaseModel):
 
 
 @router.post("/auth/login", tags=["auth"])
-def login(body: LoginIn, ctx: Context = Depends(get_ctx)):
+def login(body: LoginIn, request: Request, ctx: Context = Depends(get_ctx)):
+    ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "?"))
+    key = f"{ip}|{body.username.strip().lower()}"
+    if login_bloqueado(key):
+        raise HTTPException(429, "Demasiados intentos fallidos. Espere 10 minutos e intente de nuevo.")
     u = authenticate(body.username, body.password)
     if not u:
+        login_fallido(key)
         raise HTTPException(401, "Usuario o contraseña incorrectos")
+    login_ok(key)
     return {"access_token": create_token(u, ctx.settings), "token_type": "bearer",
             "user": {"username": u["username"], "name": u["nombre"], "role": u["role"],
                      "permisos": sorted(ROLE_PERMISSIONS[u["role"]])}}
@@ -47,6 +53,21 @@ def filtros_dep(q: str | None = None, grado: str | None = None, categoria: str |
                 disponible: str | None = None) -> flt.Filtros:
     """Filtros combinables (valores múltiples separados por '|')."""
     return flt.construir(q, grado, categoria, grupo, aptitud, turno, novedad, novedad_tipo, estado_novedad, disponible)
+
+
+# ------------------------------------------------------- archivo Excel
+@router.get("/archivo/estado", tags=["archivo"])
+def archivo_estado(ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    return archivo.estado(ctx)
+
+
+@router.post("/archivo", tags=["archivo"])
+async def archivo_subir(file: UploadFile = File(...), ctx: Context = Depends(get_ctx),
+                        user=Depends(require_permission("archivo"))):
+    """Carga manual del Excel de trabajo (reemplaza el actual; se conserva un respaldo)."""
+    limite = ctx.settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limite + 1)
+    return archivo.cargar(ctx, file.filename or "archivo.xlsx", data, user["username"])
 
 
 # ------------------------------------------------------------ dashboard
@@ -161,7 +182,7 @@ def reglas_vigentes(ctx: Context = Depends(get_ctx), user=Depends(current_user))
 def export_excel(bg: BackgroundTasks, ctx: Context = Depends(get_ctx), user=Depends(require_permission("exportar"))):
     tmp = exp.copia_excel(ctx)
     bg.add_task(tmp.unlink, missing_ok=True)
-    return FileResponse(tmp, media_type=XLSX, filename=ctx.settings.excel_path.name)
+    return FileResponse(tmp, media_type=XLSX, filename=archivo.nombre_descarga(ctx))
 
 
 @router.get("/export/parte/{criterio}", tags=["exportacion"])

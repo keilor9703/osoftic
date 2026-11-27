@@ -1,7 +1,8 @@
 import axios, { AxiosError } from 'axios'
 
 export const TOKEN_KEY = 'osoftic_token'
-export const api = axios.create({ baseURL: '/api' })
+const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+export const api = axios.create({ baseURL: `${BASE}/api` })
 
 api.interceptors.request.use((cfg) => {
   const t = sessionStorage.getItem(TOKEN_KEY)
@@ -11,9 +12,12 @@ api.interceptors.request.use((cfg) => {
 api.interceptors.response.use(
   (r) => r,
   (e: AxiosError) => {
+    const code = (e.response?.data as { code?: string } | undefined)?.code
     if (e.response?.status === 401 && !e.config?.url?.includes('/auth/login')) {
       sessionStorage.removeItem(TOKEN_KEY)
       window.location.href = '/login'
+    } else if (e.response?.status === 409 && code === 'sin_archivo' && window.location.pathname !== '/archivo') {
+      window.location.href = '/archivo'  // servidor reiniciado o sin Excel: pedir la carga
     }
     return Promise.reject(e)
   },

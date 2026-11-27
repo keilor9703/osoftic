@@ -1,0 +1,34 @@
+# Blueprint de Render para el backend de OSOFTIC.
+# Render: New + > Blueprint > elegir este repositorio.
+services:
+  - type: web
+    name: osoftic-api
+    runtime: python
+    plan: free            # ver docs/DEPLOY.md: en 'free' el almacenamiento es EFÍMERO. Para uso real: starter + disco.
+    region: oregon
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: OSOFTIC_ENV
+        value: production
+      - key: OSOFTIC_JWT_SECRET
+        generateValue: true          # Render genera una clave larga y aleatoria
+      - key: OSOFTIC_DATA_DIR
+        value: /tmp/osoftic-data     # con disco persistente: /var/data (ver DEPLOY.md)
+      - key: OSOFTIC_ADMIN_PASSWORD
+        sync: false                  # la escribe usted en el panel de Render (mín. 10 caracteres)
+      - key: OSOFTIC_OFICIAL_PASSWORD
+        sync: false
+      - key: OSOFTIC_CONSULTA_PASSWORD
+        sync: false
+      - key: OSOFTIC_CORS_ORIGINS
+        sync: false                  # URL de Vercel, p. ej. https://osoftic.vercel.app
+
+    # --- Para uso real (datos que no se pierden): plan starter + disco. Descomente y cambie plan: starter ---
+    # disk:
+    #   name: osoftic-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

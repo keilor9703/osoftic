@@ -231,3 +231,114 @@ def test_exportar_parte_filtrado(client):
     (client.tmp / "f.xlsx").write_bytes(r.content)
     ws = openpyxl.load_workbook(client.tmp / "f.xlsx").active
     assert ws["B2"].value == "1-0-0-0-0" and "turno: A" in ws["A1"].value
+
+
+# ------------------------------------------------------------ despliegue: carga manual y producción
+import io
+
+from app.core import security
+from app.core.config import Settings
+from app.main import create_app
+from tests.conftest import build_xlsx
+
+
+@pytest.fixture()
+def vacio(tmp_path):
+    """Servidor recién desplegado: sin Excel cargado."""
+    s = Settings(excel_path=tmp_path / "data" / "OFTIC.xlsx", backup_dir=tmp_path / "bk", audit_db=tmp_path / "a.db",
+                 reglas_path=ROOT / "backend/config/reglas.yaml", jwt_secret="test-secret-0123456789abcdef0123")
+    c = TestClient(create_app(s))
+    tok = c.post("/api/auth/login", json={"username": "admin", "password": "osoftic2026"}).json()["access_token"]
+    c.headers["Authorization"] = f"Bearer {tok}"
+    c.tmp = tmp_path
+    return c
+
+
+def xlsx_bytes(tmp, mutar=None):
+    p = tmp / "subir.xlsx"
+    build_xlsx(p)
+    if mutar:
+        wb = openpyxl.load_workbook(p); mutar(wb); wb.save(p)
+    return p.read_bytes()
+
+
+def test_arranca_sin_archivo_y_pide_la_carga(vacio):
+    assert vacio.get("/api/archivo/estado").json() == {"cargado": False, "hoja": "OFTIC 2026"}
+    r = vacio.get("/api/dashboard")
+    assert r.status_code == 409 and r.json()["code"] == "sin_archivo"
+
+
+def test_carga_manual_valida_y_calcula(vacio):
+    r = vacio.post("/api/archivo", files={"file": ("SEPTIEMBRE.xlsx", xlsx_bytes(vacio.tmp))})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["cargado"] and j["registros"] == 11 and j["nombre_original"] == "SEPTIEMBRE.xlsx" and j["cargado_por"] == "admin"
+    assert any("grado no clasificado" in a for a in j["avisos"])
+    assert vacio.get("/api/dashboard?fecha=2026-10-01").json()["kpis"]["fuerza_efectiva"] == 11
+    assert 'SEPTIEMBRE.xlsx' in vacio.get("/api/export/excel").headers["content-disposition"]
+    # reemplazo: respaldo del anterior y auditoría
+    r = vacio.post("/api/archivo", files={"file": ("OTRO.xlsx", xlsx_bytes(vacio.tmp))})
+    assert r.status_code == 200 and len(list((vacio.tmp / "bk").glob("*.xlsx"))) == 1
+    a = vacio.get("/api/auditoria").json()["items"]
+    assert a[0]["accion"] == "archivo_cargado" and "OTRO.xlsx" in a[0]["valor_nuevo"] and "SEPTIEMBRE.xlsx" in a[0]["valor_anterior"]
+
+
+def test_carga_rechaza_archivos_invalidos_sin_tocar_el_actual(vacio):
+    vacio.post("/api/archivo", files={"file": ("ok.xlsx", xlsx_bytes(vacio.tmp))})
+    def sin_col(wb):
+        ws = wb["OFTIC 2026"]; ws["R1"] = "OTRA COSA"        # renombra la columna NOVEDAD
+    def sin_hoja(wb):
+        wb["OFTIC 2026"].title = "Hoja distinta"
+    for nombre, data, texto in [("mal.xlsx", xlsx_bytes(vacio.tmp, sin_col), "faltan las columnas: NOVEDAD"),
+                                ("mal.xlsx", xlsx_bytes(vacio.tmp, sin_hoja), "no existe"),
+                                ("virus.exe", b"MZ....", ".xlsx"), ("roto.xlsx", b"PKno-es-un-excel", "Excel válido")]:
+        r = vacio.post("/api/archivo", files={"file": (nombre, data)})
+        assert r.status_code == 422 and texto in r.json()["detail"], (nombre, r.text)
+    assert vacio.get("/api/archivo/estado").json()["nombre_original"] == "ok.xlsx"      # el actual sigue intacto
+
+
+def test_solo_roles_autorizados_cargan_el_archivo(vacio):
+    c = TestClient(vacio.app)
+    t = c.post("/api/auth/login", json={"username": "consulta", "password": "consulta2026"}).json()["access_token"]
+    r = c.post("/api/archivo", files={"file": ("x.xlsx", b"PK")}, headers={"Authorization": f"Bearer {t}"})
+    assert r.status_code == 403
+    assert c.post("/api/archivo", files={"file": ("x.xlsx", b"PK")}).status_code == 401
+
+
+def test_bloqueo_tras_intentos_fallidos(client):
+    c = TestClient(client.app)
+    for _ in range(security.MAX_FALLOS):
+        assert c.post("/api/auth/login", json={"username": "oficial", "password": "x"}).status_code == 401
+    assert c.post("/api/auth/login", json={"username": "oficial", "password": "oficial2026"}).status_code == 429
+    security._FALLOS.clear()
+    assert c.post("/api/auth/login", json={"username": "oficial", "password": "oficial2026"}).status_code == 200
+
+
+def test_produccion_exige_secretos_y_no_tiene_usuarios_demo(monkeypatch, tmp_path):
+    from app.core.config import load_settings
+    monkeypatch.setenv("OSOFTIC_ENV", "production")
+    monkeypatch.delenv("OSOFTIC_JWT_SECRET", raising=False)
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        load_settings()
+    monkeypatch.setenv("OSOFTIC_JWT_SECRET", "x" * 40)
+    monkeypatch.setenv("OSOFTIC_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OSOFTIC_CORS_ORIGINS", "https://osoftic.vercel.app/, https://otro.app")
+    for v in ("ADMIN", "OFICIAL", "CONSULTA"):
+        monkeypatch.delenv(f"OSOFTIC_{v}_PASSWORD", raising=False)
+    s = load_settings()
+    assert s.production and s.cors_origins == ("https://osoftic.vercel.app", "https://otro.app")
+    saved = dict(security._USERS)
+    try:
+        with pytest.raises(RuntimeError, match="OSOFTIC_ADMIN_PASSWORD"):
+            create_app(s)
+        monkeypatch.setenv("OSOFTIC_ADMIN_PASSWORD", "corta")
+        with pytest.raises(RuntimeError, match="10 caracteres"):
+            create_app(s)
+        monkeypatch.setenv("OSOFTIC_ADMIN_PASSWORD", "una-clave-larga-123")
+        c = TestClient(create_app(s))
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "osoftic2026"}).status_code == 401   # demo deshabilitado
+        assert c.post("/api/auth/login", json={"username": "oficial", "password": "oficial2026"}).status_code == 401
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "una-clave-larga-123"}).status_code == 200
+        assert c.get("/docs").status_code == 404                        # sin documentación pública
+    finally:
+        security._USERS.clear(); security._USERS.update(saved)

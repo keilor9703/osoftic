@@ -17,7 +17,7 @@ from pathlib import Path
 
 import openpyxl
 
-from ..core.errors import Conflict, IntegrityError, NotFound, ValidationFailed
+from ..core.errors import Conflict, IntegrityError, NotFound, SinArchivo, ValidationFailed
 
 
 def clean(v):
@@ -70,6 +70,7 @@ class ExcelRepository:
         self._lock = threading.RLock()
         self._cache = None  # (mtime_ns, size, data)
         self.backup_dir.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------ lectura
     def _parse(self, wb):
@@ -96,6 +97,8 @@ class ExcelRepository:
     def snapshot(self):
         """Datos vigentes del archivo; se re-leen solo si el archivo cambió."""
         with self._lock:
+            if not self.path.exists():
+                raise SinArchivo("No hay un archivo Excel cargado. Suba el archivo para comenzar.")
             st = self.path.stat()
             key = (st.st_mtime_ns, st.st_size)
             if self._cache and self._cache[0] == key:

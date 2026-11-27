@@ -16,7 +16,8 @@ class Context:
         self.repo = ExcelRepository(s.excel_path, self.reglas.hoja, s.backup_dir, s.max_backups,
                                     self.reglas.columnas_fecha, self.reglas.columnas_no_editables)
         self.audit = AuditRepository(s.audit_db)
-        self._validar_columnas()
+        if self.repo.path.exists():
+            self._validar_columnas()
 
     def _validar_columnas(self):
         """Todas las columnas configuradas deben existir realmente en el Excel."""

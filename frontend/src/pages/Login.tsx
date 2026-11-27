@@ -38,7 +38,7 @@ export default function Login() {
           <Button type="submit" variant="contained" size="large" disabled={busy} color="secondary">
             {busy ? <CircularProgress size={22} color="inherit" /> : 'Ingresar'}
           </Button>
-          <Alert severity="info" variant="outlined" sx={{ fontSize: 12 }}>Demostración: <b>oficial</b> / oficial2026 · <b>admin</b> / osoftic2026 · <b>consulta</b> / consulta2026</Alert>
+          {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO === '1') && <Alert severity="info" variant="outlined" sx={{ fontSize: 12 }}>Demostración: <b>oficial</b> / oficial2026 · <b>admin</b> / osoftic2026 · <b>consulta</b> / consulta2026</Alert>}
         </Box>
       </Box>
     </Box>

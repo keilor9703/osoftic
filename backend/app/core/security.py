@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -11,8 +12,8 @@ from .config import Settings
 # Permisos por rol. Hoy los tres roles existen; la verificación ya está cableada
 # en los endpoints de escritura mediante require_permission().
 ROLE_PERMISSIONS = {
-    "admin": {"leer", "editar", "novedades", "exportar", "auditoria"},
-    "oficial_semana": {"leer", "editar", "novedades", "exportar", "auditoria"},
+    "admin": {"leer", "editar", "novedades", "exportar", "auditoria", "archivo"},
+    "oficial_semana": {"leer", "editar", "novedades", "exportar", "auditoria", "archivo"},
     "consulta": {"leer", "exportar"},
 }
 
@@ -35,6 +36,47 @@ _DEMO = [
     ("consulta", os.getenv("OSOFTIC_CONSULTA_PASSWORD", "consulta2026"), "consulta", "Usuario de consulta"),
 ]
 _USERS = {u[0]: _make_user(*u) for u in _DEMO}
+
+
+def configure_users(production: bool) -> None:
+    """En producción NO existen usuarios de demostración: solo los que tengan contraseña en el entorno."""
+    global _USERS
+    if not production:
+        return
+    defs = []
+    for user, env, role, nombre in (("admin", "OSOFTIC_ADMIN_PASSWORD", "admin", "Administrador OSOFTIC"),
+                                    ("oficial", "OSOFTIC_OFICIAL_PASSWORD", "oficial_semana", "Oficial de Semana"),
+                                    ("consulta", "OSOFTIC_CONSULTA_PASSWORD", "consulta", "Usuario de consulta")):
+        pw = os.getenv(env)
+        if pw:
+            if len(pw) < 10:
+                raise RuntimeError(f"{env} debe tener al menos 10 caracteres")
+            defs.append((user, pw, role, nombre))
+    if not defs:
+        raise RuntimeError("Producción: defina al menos OSOFTIC_ADMIN_PASSWORD (y opcionalmente OFICIAL/CONSULTA)")
+    _USERS = {u[0]: _make_user(*u) for u in defs}
+
+
+# --- límite de intentos fallidos de login (en memoria, por IP+usuario) ---
+_FALLOS: dict[str, tuple[int, float]] = {}
+MAX_FALLOS, VENTANA_S = 5, 600
+
+
+def login_bloqueado(key: str) -> bool:
+    n, t0 = _FALLOS.get(key, (0, 0.0))
+    if n and time.time() - t0 > VENTANA_S:
+        _FALLOS.pop(key, None)
+        return False
+    return n >= MAX_FALLOS
+
+
+def login_fallido(key: str) -> None:
+    n, t0 = _FALLOS.get(key, (0, time.time()))
+    _FALLOS[key] = (n + 1, t0)
+
+
+def login_ok(key: str) -> None:
+    _FALLOS.pop(key, None)
 
 
 def authenticate(username: str, password: str) -> dict | None:

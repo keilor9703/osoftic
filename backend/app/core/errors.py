@@ -27,3 +27,9 @@ class Conflict(OsofticError):
 class IntegrityError(OsofticError):
     status = 500
     code = "integridad"
+
+
+class SinArchivo(OsofticError):
+    """Aún no se ha cargado el Excel de trabajo."""
+    status = 409
+    code = "sin_archivo"

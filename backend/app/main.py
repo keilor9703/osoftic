@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from .api.routes import router
 from .core.config import Settings, load_settings
 from .core.errors import OsofticError
+from .core.security import configure_users
 from .services.context import Context
 
 log = logging.getLogger("osoftic")
@@ -14,7 +15,9 @@ log = logging.getLogger("osoftic")
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or load_settings()
-    app = FastAPI(title="OSOFTIC API", version="1.0.0")
+    configure_users(s.production)
+    app = FastAPI(title="OSOFTIC API", version="1.0.0",
+                  docs_url=None if s.production else "/docs", redoc_url=None, openapi_url=None if s.production else "/openapi.json")
     app.state.ctx = Context(s)
     app.add_middleware(CORSMiddleware, allow_origins=list(s.cors_origins), allow_methods=["*"],
                        allow_headers=["*"], allow_credentials=False)
