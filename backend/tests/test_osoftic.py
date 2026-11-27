@@ -453,3 +453,9 @@ def test_formacion_validaciones_y_permisos(client, env):
     h = {"Authorization": f"Bearer {t}"}
     assert c.get("/api/formaciones", headers=h).status_code == 200                      # puede ver
     assert c.post("/api/formaciones", json={"nombre": "x", "fecha": "2026-10-01"}, headers=h).status_code == 403
+
+
+def test_health_acepta_get_y_head_sin_login(client):
+    c = TestClient(client.app)
+    assert c.get("/api/health").json() == {"status": "ok"}
+    assert c.head("/api/health").status_code == 200          # monitores como UptimeRobot usan HEAD

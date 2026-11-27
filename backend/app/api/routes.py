@@ -42,7 +42,7 @@ def me(user=Depends(current_user)):
     return {**user, "permisos": sorted(ROLE_PERMISSIONS.get(user["role"], []))}
 
 
-@router.get("/health", tags=["meta"])
+@router.api_route("/health", methods=["GET", "HEAD"], tags=["meta"])
 def health():
     return {"status": "ok"}
 
