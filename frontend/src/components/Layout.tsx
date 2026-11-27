@@ -38,7 +38,7 @@ export default function Layout() {
     <Box sx={{ height: '100%', bgcolor: C.navy, color: '#cfd8e3', display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ p: 2.5, pb: 2 }}>
         <Typography sx={{ fontWeight: 800, fontSize: 24, letterSpacing: 2, color: '#fff' }}>
-          OSOF<span style={{ color: C.gold }}>TIC</span>
+          OS<span style={{ color: C.gold }}>OFTIC</span>
         </Typography>
         <Typography sx={{ fontSize: 11, opacity: 0.6, letterSpacing: 0.6 }}>GESTIÓN Y CONTROL DEL PERSONAL · OFTIC</Typography>
       </Box>

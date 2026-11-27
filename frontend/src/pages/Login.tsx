@@ -22,7 +22,7 @@ export default function Login() {
     <Box sx={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: { md: '1.1fr 1fr' }, bgcolor: 'background.default' }}>
       <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', justifyContent: 'center', p: 8, color: '#fff',
         background: `radial-gradient(900px 500px at 20% 10%, #1f4a73 0%, transparent 60%), linear-gradient(160deg, ${C.navy}, #0a1726)` }}>
-        <Typography sx={{ fontSize: 56, fontWeight: 800, letterSpacing: 4 }}>OSOF<span style={{ color: C.gold }}>TIC</span></Typography>
+        <Typography sx={{ fontSize: 56, fontWeight: 800, letterSpacing: 4 }}>OS<span style={{ color: C.gold }}>OFTIC</span></Typography>
         <Typography sx={{ fontSize: 18, opacity: 0.85, mt: 1, maxWidth: 460 }}>Sistema de gestión y control del personal de la Oficina de Tecnologías de la Información y las Comunicaciones.</Typography>
         <Box sx={{ mt: 6, fontFamily: '"JetBrains Mono", monospace', fontSize: 34, letterSpacing: 4, color: C.gold, opacity: 0.9 }}>00-000-00-0-00</Box>
         <Typography sx={{ opacity: 0.55, fontSize: 13, mt: 1 }}>El parte, siempre actualizado.</Typography>
