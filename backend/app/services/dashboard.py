@@ -37,7 +37,7 @@ def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
         "por_vencer": [r for r in registros if r["novedad"]["estado"] == "por_vencer"],
         "novedad_sin_clasificar": [r for r in registros if r["novedad"]["tipo"] == "SIN_CLASIFICAR"],
         "grado_sin_clasificar": [r for r in registros if r["categoria"] is None],
-        "novedad_sin_fecha": [r for r in registros if r["novedad"]["texto"] and not r["novedad"]["fin"]],
+        "novedad_sin_fecha": [r for r in registros if r["novedad"]["texto"] and not r["novedad"]["fin"] and r["novedad"]["efecto"] != "ignora"],
     }
     brief = lambda r: {"id": r["id"], "nombre": ctx.nombre_de(r), "grado": r["datos"].get(c["grado"]),
                        "novedad": r["novedad"]["texto"], "fin": r["novedad"]["fin"],

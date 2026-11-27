@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from ..core.config import Settings
 from ..core.security import ROLE_PERMISSIONS, authenticate, create_token, login_bloqueado, login_fallido, login_ok
-from ..services import archivo, dashboard as dash, export as exp, filtros as flt, novedades as nov, partes, personal
+from ..services import archivo, dashboard as dash, export as exp, filtros as flt, formaciones as fm, novedades as nov, partes, personal, reglas_novedades as rn
 from ..services.context import Context
 from .deps import current_user, fecha_corte, get_ctx, require_permission
 
@@ -203,3 +203,99 @@ def auditoria(funcionario_id: str | None = None, usuario: str | None = None, cam
               ctx: Context = Depends(get_ctx), user=Depends(require_permission("auditoria"))):
     total, items = ctx.audit.listar(funcionario_id, usuario, campo, page, size)
     return {"total": total, "items": items}
+
+
+# ------------------------------------------------ reglas de novedades editables
+class CambioRegla(BaseModel):
+    texto: str = Field(min_length=1, max_length=200)
+    efecto: str | None = None
+    tipo: str | None = None
+    restaurar: bool = False
+
+
+class CambiosIn(BaseModel):
+    cambios: list[CambioRegla] = Field(min_length=1, max_length=200)
+
+
+@router.get("/reglas/novedades", tags=["reglas"])
+def reglas_catalogo(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
+    return rn.catalogo(ctx, hoy)
+
+
+@router.post("/reglas/novedades/simular", tags=["reglas"])
+def reglas_simular(body: CambiosIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
+    return rn.simular(ctx, [c.model_dump() for c in body.cambios], hoy)
+
+
+@router.put("/reglas/novedades", tags=["reglas"])
+def reglas_aplicar(body: CambiosIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
+    return rn.aplicar(ctx, [c.model_dump() for c in body.cambios], user["username"])
+
+
+@router.get("/reglas/verificacion", tags=["reglas"])
+def reglas_verificacion(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    return rn.verificacion(ctx, hoy)
+
+
+# ------------------------------------------------------------- formaciones
+class FormacionIn(BaseModel):
+    nombre: str = Field(min_length=1, max_length=120)
+    fecha: str
+    descripcion: str | None = Field(None, max_length=300)
+    filtros: dict[str, list[str]] = {}
+
+
+class MarcaIn(BaseModel):
+    funcionario_id: str
+    presente: bool = True
+
+
+class AdicionIn(BaseModel):
+    funcionario_id: str
+
+
+@router.get("/formaciones", tags=["formaciones"])
+def formaciones_list(ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    return fm.repo(ctx).listar()
+
+
+@router.post("/formaciones", tags=["formaciones"])
+def formaciones_crear(body: FormacionIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    return fm.crear(ctx, body.nombre, body.fecha, body.descripcion, body.filtros, user["username"])
+
+
+@router.get("/formaciones/{fid}", tags=["formaciones"])
+def formaciones_get(fid: int, ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+    return fm.detalle(ctx, fid)
+
+
+@router.post("/formaciones/{fid}/marcar", tags=["formaciones"])
+def formaciones_marcar(fid: int, body: MarcaIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    return fm.marcar(ctx, fid, body.funcionario_id, body.presente, user["username"])
+
+
+@router.post("/formaciones/{fid}/adicionar", tags=["formaciones"])
+def formaciones_adicionar(fid: int, body: AdicionIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    return fm.adicionar(ctx, fid, body.funcionario_id, user["username"])
+
+
+@router.post("/formaciones/{fid}/cerrar", tags=["formaciones"])
+def formaciones_cerrar(fid: int, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    return fm.cambiar_estado(ctx, fid, "cerrada", user["username"])
+
+
+@router.post("/formaciones/{fid}/reabrir", tags=["formaciones"])
+def formaciones_reabrir(fid: int, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    return fm.cambiar_estado(ctx, fid, "abierta", user["username"])
+
+
+@router.delete("/formaciones/{fid}", tags=["formaciones"])
+def formaciones_eliminar(fid: int, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    fm.eliminar(ctx, fid, user["username"])
+    return {"eliminada": fid}
+
+
+@router.get("/export/formacion/{fid}", tags=["exportacion"])
+def export_formacion(fid: int, ctx: Context = Depends(get_ctx), user=Depends(require_permission("exportar"))):
+    data = fm.exportar(ctx, fid)
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="formacion_{fid}.xlsx"'})

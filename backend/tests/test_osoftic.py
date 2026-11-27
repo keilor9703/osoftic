@@ -342,3 +342,114 @@ def test_produccion_exige_secretos_y_no_tiene_usuarios_demo(monkeypatch, tmp_pat
         assert c.get("/docs").status_code == 404                        # sin documentación pública
     finally:
         security._USERS.clear(); security._USERS.update(saved)
+
+
+# ------------------------------------------------ reglas de novedades editables (catálogo, simulador, verificación)
+def test_catalogo_de_novedades_y_origen_de_cada_clasificacion(client):
+    cat = client.get("/api/reglas/novedades" + Q).json()
+    por = {n["texto"]: n for n in cat["novedades"]}
+    assert por["VACACIONES"]["personas"] == 2 and por["VACACIONES"]["vigentes"] == 1 and por["VACACIONES"]["origen"] == "regla"
+    assert por["RESPONSABLE TIC DIPON"]["efecto"] == "no_excluye"
+    assert por["NOVEDAD RARA"]["origen"] == "defecto" and por["NOVEDAD RARA"]["tipo"] == "SIN_CLASIFICAR"
+    assert {e["id"] for e in cat["efectos"]} == {"excluye", "no_excluye", "ignora"}
+
+
+def test_simulador_no_guarda_y_muestra_el_impacto(client):
+    antes = dash(client)["partes"]["disponible"]["valores"]
+    r = client.post("/api/reglas/novedades/simular" + Q, json={"cambios": [{"texto": "incapacidad total", "efecto": "no_excluye"}]}).json()
+    assert r["antes"]["disponible"]["valores"] == antes == [1, 2, 0, 1, 2]
+    assert r["despues"]["disponible"]["valores"] == [1, 2, 1, 1, 2]                 # FOXTROT (PT) vuelve a disponibles
+    assert r["total_afectados"] == 1 and r["afectados"][0]["antes"]["disponible"] is False and r["afectados"][0]["despues"]["disponible"] is True
+    assert dash(client)["partes"]["disponible"]["valores"] == antes                  # nada se guardó
+    assert not (client.tmp / "reglas_novedades.json").exists()
+
+
+def test_aplicar_regla_cambia_los_partes_persiste_y_se_audita(client):
+    r = client.put("/api/reglas/novedades", json={"cambios": [{"texto": "NOVEDAD RARA", "efecto": "no_excluye", "tipo": "ADMINISTRATIVA"}]})
+    assert r.status_code == 200 and r.json()["cambios"] == 1
+    d = dash(client)
+    assert d["partes"]["disponible"]["valores"] == [1, 2, 1, 1, 2]                    # HOTEL (PT) ahora disponible
+    assert d["alertas"]["novedad_sin_clasificar"]["total"] == 0
+    assert (client.tmp / "reglas_novedades.json").exists()
+    a = client.get("/api/auditoria").json()["items"][0]
+    assert a["accion"] == "regla_modificada" and "NOVEDAD RARA" in a["campo"] and a["valor_nuevo"] == "ADMINISTRATIVA / no_excluye"
+    # restaurar: vuelve a la clasificación por defecto
+    client.put("/api/reglas/novedades", json={"cambios": [{"texto": "NOVEDAD RARA", "restaurar": True}]})
+    assert dash(client)["partes"]["disponible"]["valores"] == [1, 2, 0, 1, 2]
+
+
+def test_efecto_ignora_no_cuenta_como_novedad_ni_excluye(client):
+    ant = dash(client)
+    client.put("/api/reglas/novedades", json={"cambios": [{"texto": "RESPONSABLE TIC DIPON", "efecto": "ignora"}]})
+    d = dash(client)
+    assert d["kpis"]["con_novedad"] == ant["kpis"]["con_novedad"] - 1                  # ya no es "novedad"
+    assert d["kpis"]["fuerza_disponible"] == ant["kpis"]["fuerza_disponible"]          # y sigue disponible
+    p = client.get("/api/personal" + Q + "&q=ECHO").json()["items"][0]
+    assert p["novedad"]["efecto"] == "ignora" and p["con_novedad"] is False and p["novedad"]["estado"] is None
+
+
+def test_reglas_validan_entradas_y_permisos(client, env):
+    assert client.put("/api/reglas/novedades", json={"cambios": [{"texto": "X", "efecto": "inventado"}]}).status_code == 422
+    assert client.put("/api/reglas/novedades", json={"cambios": [{"texto": "X", "efecto": "excluye", "tipo": "NO_EXISTE"}]}).status_code == 422
+    c = TestClient(env[0])
+    t = c.post("/api/auth/login", json={"username": "consulta", "password": "consulta2026"}).json()["access_token"]
+    assert c.get("/api/reglas/novedades", headers={"Authorization": f"Bearer {t}"}).status_code == 403
+
+
+def test_verificacion_del_parte(client):
+    v = {x["id"]: x for x in client.get("/api/reglas/verificacion" + Q).json()}
+    assert v["suma"]["nivel"] == "ok" and v["dup"]["nivel"] == "ok" and v["disp"]["ok"]
+    assert v["novs"]["ok"] is False and "NOVEDAD RARA" in v["novs"]["detalle"]
+    assert v["grados"]["ok"] is False and "ZZ" in v["grados"]["detalle"]
+
+
+# ------------------------------------------------ formaciones (pasar lista en vivo)
+def test_formacion_flujo_completo(client):
+    r = client.post("/api/formaciones", json={"nombre": "Formación sábado turno B", "fecha": "2026-10-01", "filtros": {"turno": ["B"]}})
+    assert r.status_code == 200, r.text
+    d = r.json(); fid = d["formacion"]["id"]
+    # turno B: BRAVO (vacaciones vigentes), ECHO (administrativa -> disponible), HOTEL (novedad rara -> excluye)
+    assert d["resumen"]["esperados"] == 1 and d["resumen"]["con_novedad"] == 2 and d["resumen"]["faltan"] == 1
+    assert [p["origen"] for p in d["personas"]] == ["con_novedad", "esperado", "con_novedad"]   # en orden jerárquico MY, SI, PT
+    assert d["partes"]["esperado"]["texto"] == "0-1-0-0-0" and d["partes"]["falta"]["texto"] == "0-1-0-0-0"
+    # llega el esperado
+    d = client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1005", "presente": True}).json()
+    assert d["resumen"]["faltan"] == 0 and d["partes"]["presente"]["texto"] == "0-1-0-0-0" and d["partes"]["falta"]["total"] == 0
+    # llega alguien CON novedad y alguien de otro turno (adicional)
+    client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1002", "presente": True})
+    d = client.post(f"/api/formaciones/{fid}/adicionar", json={"funcionario_id": "1001"}).json()
+    assert d["resumen"]["presentes_con_novedad"] == 1 and d["resumen"]["adicionales"] == 1 and d["resumen"]["presentes_total"] == 3
+    assert d["partes"]["presente"]["texto"] == "1-1-0-0-0" or d["partes"]["presente"]["valores"][:2] == [2, 1]
+    # desmarcar
+    d = client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1005", "presente": False}).json()
+    assert d["resumen"]["faltan"] == 1
+    # cerrada: no se puede marcar; reabrir sí
+    assert client.post(f"/api/formaciones/{fid}/cerrar").json()["formacion"]["estado"] == "cerrada"
+    assert client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1005", "presente": True}).status_code == 422
+    client.post(f"/api/formaciones/{fid}/reabrir")
+    assert client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1005", "presente": True}).status_code == 200
+    # listado y exportación
+    lst = client.get("/api/formaciones").json()
+    assert lst[0]["esperados"] == 1 and lst[0]["presentes"] == 3
+    x = client.get(f"/api/export/formacion/{fid}")
+    (client.tmp / "fm.xlsx").write_bytes(x.content)
+    ws = openpyxl.load_workbook(client.tmp / "fm.xlsx").active
+    assert "Formación sábado turno B" in ws["A1"].value
+    assert client.delete(f"/api/formaciones/{fid}").status_code == 200 and client.get(f"/api/formaciones/{fid}").status_code == 404
+
+
+def test_formacion_evalua_novedades_a_la_fecha_de_la_formacion(client):
+    # el 2026-11-01 las vacaciones de BRAVO ya terminaron (fin 26/10): pasa a esperado
+    d = client.post("/api/formaciones", json={"nombre": "Noviembre", "fecha": "2026-11-01", "filtros": {"turno": ["B"]}}).json()
+    assert d["resumen"]["esperados"] == 2 and d["resumen"]["con_novedad"] == 1
+
+
+def test_formacion_validaciones_y_permisos(client, env):
+    assert client.post("/api/formaciones", json={"nombre": "x", "fecha": "ayer", "filtros": {}}).status_code == 422
+    assert client.post("/api/formaciones", json={"nombre": "x", "fecha": "2026-10-01", "filtros": {"turno": ["Z"]}}).status_code == 422
+    assert client.post("/api/formaciones/999/marcar", json={"funcionario_id": "1"}).status_code == 404
+    c = TestClient(env[0])
+    t = c.post("/api/auth/login", json={"username": "consulta", "password": "consulta2026"}).json()["access_token"]
+    h = {"Authorization": f"Bearer {t}"}
+    assert c.get("/api/formaciones", headers=h).status_code == 200                      # puede ver
+    assert c.post("/api/formaciones", json={"nombre": "x", "fecha": "2026-10-01"}, headers=h).status_code == 403

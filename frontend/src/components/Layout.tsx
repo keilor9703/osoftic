@@ -8,6 +8,8 @@ import EventNoteIcon from '@mui/icons-material/EventNoteOutlined'
 import QueryStatsIcon from '@mui/icons-material/QueryStatsOutlined'
 import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import TableChartIcon from '@mui/icons-material/TableChartOutlined'
+import FactCheckIcon from '@mui/icons-material/FactCheckOutlined'
+import RuleIcon from '@mui/icons-material/RuleOutlined'
 import LogoutIcon from '@mui/icons-material/LogoutOutlined'
 import MenuIcon from '@mui/icons-material/Menu'
 import { useAuth, hoyISO } from '../auth'
@@ -20,6 +22,8 @@ const NAV = [
   { to: '/personal', label: 'Personal', icon: <PeopleIcon />, perm: 'leer' },
   { to: '/novedades', label: 'Novedades', icon: <EventNoteIcon />, perm: 'leer' },
   { to: '/partes', label: 'Consulta de partes', icon: <QueryStatsIcon />, perm: 'leer' },
+  { to: '/formaciones', label: 'Formaciones', icon: <FactCheckIcon />, perm: 'leer' },
+  { to: '/reglas', label: 'Reglas de novedades', icon: <RuleIcon />, perm: 'reglas' },
   { to: '/auditoria', label: 'Auditoría', icon: <HistoryIcon />, perm: 'auditoria' },
   { to: '/archivo', label: 'Archivo Excel', icon: <TableChartIcon />, perm: 'leer' },
 ]
@@ -32,7 +36,7 @@ export default function Layout() {
   const nav = useNavigate()
   // sin Excel cargado, todo conduce a la pantalla de carga
   useEffect(() => { api.get('/archivo/estado').then((r) => { if (!r.data.cargado && loc.pathname !== '/archivo') nav('/archivo', { replace: true }) }).catch(() => {}) }, [loc.pathname])
-  const titulo = NAV.find((n) => n.to === loc.pathname)?.label ?? ''
+  const titulo = NAV.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? ''
 
   const menu = (
     <Box sx={{ height: '100%', bgcolor: C.navy, color: '#cfd8e3', display: 'flex', flexDirection: 'column' }}>

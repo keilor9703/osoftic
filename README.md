@@ -37,3 +37,7 @@ Variables: `OSOFTIC_EXCEL_PATH`, `OSOFTIC_DATA_DIR`, `OSOFTIC_JWT_SECRET`, `OSOF
 
 ## Roles (preparados)
 `admin`, `oficial_semana`, `consulta`; permisos `leer/editar/novedades/exportar/auditoria` ya verificados en cada endpoint (`backend/app/core/security.py`).
+
+## Reglas de novedades y formaciones
+- **Reglas de novedades** (menú *Reglas de novedades*): cada texto de la columna NOVEDAD tiene un efecto —*excluye de la fuerza disponible*, *novedad pero sigue disponible* o *no cuenta como novedad*—. Se cambia desde la app, con **simulador de impacto** antes de aplicar y panel de **verificación del parte**. Los ajustes quedan en `data/reglas_novedades.json` y en auditoría; el Excel no se toca.
+- **Formaciones** (menú *Formaciones*): pase de lista en vivo. Se define quién debe llegar (turno, grupo, categoría, grado…, evaluando las novedades en la fecha de la actividad), se marca con un toque quién llegó y el sistema muestra el parte esperado, el presente y el que falta. Quien tiene novedad aparece aparte y también se puede marcar si llega; cualquier otra persona se puede agregar. Se guardan en `data/formaciones.db` y se exportan a Excel.

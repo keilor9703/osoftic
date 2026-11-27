@@ -20,6 +20,8 @@ class Settings:
     cors_origins: tuple = ("http://localhost:5173", "http://127.0.0.1:5173")
     production: bool = False
     max_upload_mb: int = 15
+    overrides_path: Path | None = None
+    formaciones_db: Path | None = None
 
 
 def load_settings() -> Settings:

@@ -12,8 +12,8 @@ from .config import Settings
 # Permisos por rol. Hoy los tres roles existen; la verificación ya está cableada
 # en los endpoints de escritura mediante require_permission().
 ROLE_PERMISSIONS = {
-    "admin": {"leer", "editar", "novedades", "exportar", "auditoria", "archivo"},
-    "oficial_semana": {"leer", "editar", "novedades", "exportar", "auditoria", "archivo"},
+    "admin": {"leer", "editar", "novedades", "exportar", "auditoria", "archivo", "reglas", "formacion"},
+    "oficial_semana": {"leer", "editar", "novedades", "exportar", "auditoria", "archivo", "reglas", "formacion"},
     "consulta": {"leer", "exportar"},
 }
 

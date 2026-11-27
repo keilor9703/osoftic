@@ -35,7 +35,7 @@ El Excel **no está en el repositorio**: se sube desde la pantalla **Archivo Exc
 4. **Descargue el Excel actualizado** (misma pantalla) al terminar cada jornada de cambios.
 
 ## ⚠️ Persistencia (importante)
-En el plan **free** de Render el disco es **efímero**: se borra al reiniciar, redesplegar o cuando el servicio se duerme tras ~15 min sin uso. Se pierde el Excel cargado, los respaldos y la auditoría; la app lo detecta y vuelve a pedir la carga.
+En el plan **free** de Render el disco es **efímero**: se borra al reiniciar, redesplegar o cuando el servicio se duerme tras ~15 min sin uso. Se pierde el Excel cargado, los respaldos, la auditoría, **las formaciones y las reglas de novedades ajustadas desde la app**; la app lo detecta y vuelve a pedir la carga.
 - **Uso de prueba**: sirve; descargue el Excel con frecuencia y vuelva a subirlo tras cada reinicio. El primer acceso tras dormirse tarda ~1 min.
 - **Uso real**: plan **Starter** (~US$7/mes) + disco persistente: en `render.yaml` descomente `disk:` y `plan: starter`, y ponga `OSOFTIC_DATA_DIR=/var/data`. Así Excel, respaldos y auditoría sobreviven.
 

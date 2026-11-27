@@ -18,6 +18,9 @@ def norm(text) -> str:
     return re.sub(r"\s+", " ", t).strip().upper()
 
 
+EFECTOS = ("excluye", "no_excluye", "ignora")  # ignora = no cuenta como novedad
+
+
 @dataclass
 class Categoria:
     id: str
@@ -42,6 +45,7 @@ class Reglas:
     aptitud_excluyente: set
     partes: dict
     jerarquia: dict = field(default_factory=dict)
+    overrides: dict = field(default_factory=dict)   # texto normalizado -> {texto, tipo, efecto} (editable desde la app)
 
     # --- jerarquía ----------------------------------------------------------
     def rango(self, grado) -> int:
@@ -62,11 +66,19 @@ class Reglas:
     # --- clasificación de novedad -----------------------------------------
     def clasificar_novedad(self, texto) -> tuple[str, str]:
         """Devuelve (tipo, efecto) para un texto de novedad no vacío."""
+        e = self.explicar(texto)
+        return e["tipo"], e["efecto"]
+
+    def explicar(self, texto) -> dict:
+        """Cómo se clasifica un texto de novedad y por qué (excepción propia > regla > por defecto)."""
         t = norm(texto)
+        if t in self.overrides:
+            o = self.overrides[t]
+            return {"tipo": o["tipo"], "efecto": o["efecto"], "origen": "personalizada", "patron": None}
         for patron, tipo, efecto in self.reglas_novedad:
             if patron.search(t):
-                return tipo, efecto
-        return "SIN_CLASIFICAR", self.efecto_defecto
+                return {"tipo": tipo, "efecto": efecto, "origen": "regla", "patron": patron.pattern}
+        return {"tipo": "SIN_CLASIFICAR", "efecto": self.efecto_defecto, "origen": "defecto", "patron": None}
 
 
 def load_reglas(path: Path) -> Reglas:
@@ -85,7 +97,7 @@ def load_reglas(path: Path) -> Reglas:
     for r in nov["reglas"]:
         if r["tipo"] not in tipos:
             raise ValidationFailed(f"Regla de novedad con tipo desconocido: {r['tipo']}")
-        if r["efecto"] not in ("excluye", "no_excluye"):
+        if r["efecto"] not in EFECTOS:
             raise ValidationFailed(f"Efecto inválido: {r['efecto']}")
         reglas.append((re.compile(norm(r["patron"])), r["tipo"], r["efecto"]))
     x = raw["excel"]

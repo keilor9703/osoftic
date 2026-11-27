@@ -38,7 +38,9 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
     dias_restantes = None
     if tiene:
         tipo, efecto = reglas.clasificar_novedad(texto)
-        if fin is None:
+        if efecto == "ignora":
+            estado = None  # no es novedad para el parte: sin alertas de vigencia
+        elif fin is None:
             estado = "vigente"  # sin fecha de fin: se asume vigente
         else:
             dias_restantes = (fin - hoy).days
@@ -48,7 +50,7 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
                 estado = "por_vencer"
             else:
                 estado = "vigente"
-    vigente = tiene and not (estado == "vencida" and reglas.vencidas_no_excluyen)
+    vigente = tiene and efecto != "ignora" and not (estado == "vencida" and reglas.vencidas_no_excluyen)
     excluida_por_novedad = vigente and efecto == "excluye"
     apt = norm(rec.get(c["aptitud"]))
     excluida_por_aptitud = apt in reglas.aptitud_excluyente if apt else False
