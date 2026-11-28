@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Box, Button, Chip, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TableSortLabel, Typography } from '@mui/material'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
+import { useMovil } from '../responsive'
 import TextField from '@mui/material/TextField'
 import AddIcon from '@mui/icons-material/PersonAddAlt1Outlined'
 import type { Facetas, Funcionario, Parte } from '../types'
@@ -17,6 +18,7 @@ interface Resp { total: number; items: Funcionario[]; parte: { efectiva: Parte; 
 
 export default function Personal() {
   const { fecha, can } = useAuth()
+  const movil = useMovil()
   const [alta, setAlta] = useState(false)
   const f = useFilters()
   const { sp, setSp } = f
@@ -42,12 +44,12 @@ export default function Personal() {
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
       <ErrorBox msg={err} />
-      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', '& > .filtros': { flex: '1 1 100%' } }}>
         <Box sx={{ flex: '1 1 100%' }}><FilterBar f={f} fac={fac} /></Box>
-        <TextField select size="small" label="Mostrar" value={sp.get('inactivos') ?? 'no'} onChange={(e) => setP('inactivos', e.target.value === 'no' ? '' : e.target.value)} sx={{ minWidth: 150, bgcolor: 'background.paper' }}>
+        <TextField select size="small" label="Mostrar" value={sp.get('inactivos') ?? 'no'} InputLabelProps={{ shrink: true }} onChange={(e) => setP('inactivos', e.target.value === 'no' ? '' : e.target.value)} sx={{ flex: { xs: '1 1 0', sm: 'none' }, minWidth: { xs: 0, sm: 150 }, bgcolor: 'background.paper' }}>
           <MenuItem value="no">Personal activo</MenuItem><MenuItem value="solo">Solo inactivos</MenuItem><MenuItem value="todos">Activos e inactivos</MenuItem>
         </TextField>
-        {can('personal') && <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => setAlta(true)}>Agregar funcionario</Button>}
+        {can('personal') && <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => setAlta(true)} sx={{ flex: { xs: '1 1 0', sm: 'none' } }}>{movil ? 'Agregar' : 'Agregar funcionario'}</Button>}
       </Box>
 
       {p && (
@@ -55,10 +57,10 @@ export default function Personal() {
           <Typography sx={{ fontSize: 12, letterSpacing: 2, opacity: 0.7, fontWeight: 600, mb: 1.2 }}>
             PARTE DEL CONJUNTO {f.count ? 'FILTRADO' : 'COMPLETO'} · {p.efectiva.total} FUNCIONARIOS
           </Typography>
-          <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, auto)' }, justifyContent: 'start' }}>
+          <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, auto)' }, columnGap: 2, rowGap: 1.5, justifyContent: 'start' }}>
             {([['Fuerza efectiva', p.efectiva], ['Fuerza disponible', p.disponible], ['Con novedad', p.novedades]] as [string, Parte][]).map(([t, x]) => (
               <Box key={t}>
-                <Typography sx={{ fontSize: 12, opacity: 0.75, mb: 0.6 }}>{t} · <b>{x.total}</b></Typography>
+                <Typography sx={{ fontSize: { xs: 10.5, sm: 12 }, opacity: 0.75, mb: 0.6 }}>{t} · <b>{x.total}</b></Typography>
                 <ParteDisplay onDark parte={x} size="md" />
               </Box>
             ))}
@@ -68,7 +70,27 @@ export default function Personal() {
 
       <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
         <Box sx={{ px: 2, pt: 1.5 }}><Typography sx={{ fontWeight: 600 }}>{data?.total ?? 0} funcionarios</Typography></Box>
-        <TableContainer sx={{ maxHeight: '58vh' }}>
+        {movil && (
+          <Box sx={{ p: 1, display: 'grid', gap: 0.8 }}>
+            {data?.items.map((x) => (
+              <Paper key={x.id} variant="outlined" onClick={() => setSel(x)} sx={{ p: 1.2, cursor: 'pointer', borderColor: 'divider', opacity: x.activo === false ? 0.55 : 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                  <Typography sx={{ fontWeight: 800, minWidth: 34 }}>{x.datos['GR']}</Typography>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography sx={{ fontWeight: 600, lineHeight: 1.25, overflowWrap: 'anywhere' }}>{x.datos['APELLIDOS Y NOMBRES']}</Typography>
+                    <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{x.datos['GRUPO'] ?? 'sin grupo'} · turno {x.datos['T. DESCANSO'] ?? '—'} · CC {x.datos['CÉDULA']}</Typography>
+                  </Box>
+                </Box>
+                <Box sx={{ mt: 0.8, display: 'flex', gap: 0.8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {x.activo === false ? <Chip size="small" label={`Inactivo${x.baja ? ' · ' + x.baja.motivo : ''}`} /> : <EstadoChip n={x.novedad} disponible={x.disponible} />}
+                  {x.novedad.texto && <Typography sx={{ fontSize: 12.5 }} color="text.secondary">{x.novedad.texto}</Typography>}
+                </Box>
+              </Paper>
+            ))}
+            {data && !data.items.length && <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>Sin resultados con los filtros actuales</Typography>}
+          </Box>
+        )}
+        {!movil && <TableContainer sx={{ maxHeight: '58vh' }}>
           <Table size="small" stickyHeader>
             <TableHead><TableRow>
               {COLS.map(([k, l]) => (
@@ -89,10 +111,10 @@ export default function Personal() {
               {data && !data.items.length && <TableRow><TableCell colSpan={COLS.length + 1} align="center" sx={{ py: 6, color: 'text.secondary' }}>Sin resultados con los filtros actuales</TableCell></TableRow>}
             </TableBody>
           </Table>
-        </TableContainer>
-        <TablePagination component="div" count={data?.total ?? 0} page={page} rowsPerPage={size} rowsPerPageOptions={[10, 25, 50, 100]}
+        </TableContainer>}
+        <TablePagination component="div" count={data?.total ?? 0} page={page} rowsPerPage={size} rowsPerPageOptions={movil ? [10, 25] : [10, 25, 50, 100]}
           onPageChange={(_, n) => setP('page', String(n))} onRowsPerPageChange={(e) => setSp((q) => { const n = new URLSearchParams(q); n.set('size', e.target.value); n.delete('page'); return n })}
-          labelRowsPerPage="Filas" labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count}`} />
+          labelRowsPerPage={movil ? '' : 'Filas'} sx={{ '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', justifyContent: 'center' } }} labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count}`} />
       </Paper>
       <FuncionarioDrawer f={sel} columnas={fac?.columnas ?? []} onClose={() => setSel(null)} onSaved={(x) => { setSel(x); cargar() }} onDeleted={() => { setSel(null); cargar() }} />
       <AltaDialog open={alta} fac={fac} onClose={() => setAlta(false)} onCreated={() => { cargar(); api.get('/personal/facetas', { params: { fecha } }).then((r) => setFac(r.data)) }} />

@@ -9,6 +9,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import AddIcon from '@mui/icons-material/Add'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
+import { useMovil } from '../responsive'
 import type { Parte } from '../types'
 import ParteDisplay from '../components/ParteDisplay'
 import { ErrorBox, Panel } from '../components/ui'
@@ -26,6 +27,7 @@ const ORIGEN: Record<string, string> = { personalizada: 'Ajuste propio', regla: 
 
 export default function Reglas() {
   const { fecha } = useAuth()
+  const movil = useMovil()
   const [cat, setCat] = useState<Cat | null>(null)
   const [chk, setChk] = useState<Check[]>([])
   const [edits, setEdits] = useState<Record<string, Edit>>({})
@@ -213,7 +215,7 @@ export default function Reglas() {
         <DialogActions sx={{ p: 2 }}><Button onClick={() => setTdel(null)}>Cancelar</Button><Button variant="contained" color="error" disabled={busy} onClick={() => tdel && tipoAccion({ tipo: tdel.id, eliminar: true }, `Tipo «${tdel.nombre}» eliminado.`)}>Eliminar</Button></DialogActions>
       </Dialog>
 
-      <Dialog open={!!sim} onClose={() => setSim(null)} fullWidth maxWidth="md">
+      <Dialog open={!!sim} onClose={() => setSim(null)} fullWidth maxWidth="md" fullScreen={movil}>
         <DialogTitle>Impacto de los cambios (no se ha guardado nada)</DialogTitle>
         <DialogContent>
           {sim && <>

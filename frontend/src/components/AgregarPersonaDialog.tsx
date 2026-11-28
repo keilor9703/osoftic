@@ -3,6 +3,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, Dial
 import SearchIcon from '@mui/icons-material/Search'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
+import { useMovil } from '../responsive'
 import type { Funcionario } from '../types'
 import { EstadoChip } from './ui'
 
@@ -23,7 +24,7 @@ export default function AgregarPersonaDialog({ open, onClose, onPick, yaEnLista,
   }, [q, open, fechaFormacion, horaFormacion])
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" fullScreen={useMovil()}>
       <DialogTitle>Agregar a la formación a quien llegó</DialogTitle>
       <DialogContent sx={{ pt: '10px !important' }}>
         <Typography color="text.secondary" sx={{ fontSize: 13, mb: 1.5 }}>Busque por nombre, cédula o grado. Se suma como <b>presente</b> y entra en el parte de presentes y en el de «llegaron sin estar previstos».</Typography>

@@ -28,6 +28,17 @@ export const makeTheme = (mode: Mode) => {
       button: { textTransform: 'none', fontWeight: 600 },
     },
     components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          html: { WebkitTextSizeAdjust: '100%' },
+          body: { overflowX: 'hidden' },
+          // el contenido de cada pantalla puede encogerse: las tablas y listas largas se desplazan DENTRO de su caja
+          'main > div': { minWidth: 0 },
+          'main > div.MuiBox-root': { gridTemplateColumns: 'minmax(0, 1fr)' },
+          // 16 px en los campos evita que el celular haga zoom automático al tocarlos
+          '@media (max-width:599px)': { 'input, select, textarea': { fontSize: '16px !important' } },
+        },
+      },
       MuiPaper: { styleOverrides: { root: { backgroundImage: 'none' } } },
       MuiTableCell: { styleOverrides: { head: { fontWeight: 700, background: dark ? '#1b2a3a' : '#f6f8fa', whiteSpace: 'nowrap' } } },
     },

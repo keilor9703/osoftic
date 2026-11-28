@@ -4,6 +4,7 @@ import { Autocomplete, Box, Button, Chip, IconButton, Tooltip, Dialog, DialogAct
 import AddIcon from '@mui/icons-material/Add'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { api, errMsg } from '../api'
+import { useMovil } from '../responsive'
 import { useAuth, hoyISO } from '../auth'
 import type { Facetas } from '../types'
 import { ErrorBox } from '../components/ui'
@@ -14,6 +15,7 @@ const CAMPOS: [string, string][] = [['categoria', 'Categoría'], ['grado', 'Grad
 
 export default function Formaciones() {
   const { can } = useAuth()
+  const movil = useMovil()
   const nav = useNavigate()
   const [lista, setLista] = useState<Fm[]>([])
   const [fac, setFac] = useState<Facetas | null>(null)
@@ -45,11 +47,33 @@ export default function Formaciones() {
   return (
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)' }}>
       <ErrorBox msg={open ? '' : err} />
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Typography color="text.secondary" sx={{ flex: 1 }}>Pase de lista en vivo para formaciones y actividades: se define quién debe llegar y se va marcando quién llegó.</Typography>
-        {can('formacion') && <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={() => { setOpen(true); setErr('') }}>Nueva formación</Button>}
+      <Box sx={{ display: 'flex', alignItems: { sm: 'center' }, gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
+        <Typography color="text.secondary" sx={{ flex: 1, fontSize: { xs: 13, sm: 16 } }}>Pase de lista en vivo para formaciones y actividades: se define quién debe llegar y se va marcando quién llegó.</Typography>
+        {can('formacion') && <Button variant="contained" color="secondary" fullWidth={movil} startIcon={<AddIcon />} onClick={() => { setOpen(true); setErr('') }}>Nueva formación</Button>}
       </Box>
-      <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
+      {movil && (
+        <Box sx={{ display: 'grid', gap: 1 }}>
+          {lista.map((f) => (
+            <Paper key={f.id} variant="outlined" onClick={() => nav(`/formaciones/${f.id}`)} sx={{ p: 1.6, borderColor: 'divider', cursor: 'pointer' }}>
+              <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 700 }}>{f.nombre}</Typography>
+                  <Typography color="text.secondary" sx={{ fontSize: 13 }}>{f.fecha.split('-').reverse().join('/')} {f.hora ?? ''}</Typography>
+                </Box>
+                <Chip size="small" label={f.estado === 'abierta' ? 'En curso' : 'Cerrada'} color={f.estado === 'abierta' ? 'success' : 'default'} />
+                {can('formacion') && <IconButton size="small" color="error" aria-label="Eliminar formación" onClick={(e) => { e.stopPropagation(); setBorrar(f) }}><DeleteOutlineIcon fontSize="small" /></IconButton>}
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.2 }}>
+                <LinearProgress variant="determinate" value={f.esperados ? (100 * f.presentes_esperados) / f.esperados : 0} sx={{ flex: 1, height: 8, borderRadius: 4 }} />
+                <Typography sx={{ fontSize: 12.5 }}>{f.presentes_esperados}/{f.esperados}</Typography>
+              </Box>
+              <Typography sx={{ fontSize: 13, mt: 0.6 }}>Faltan <b style={{ color: f.esperados - f.presentes_esperados ? C.red : C.green }}>{f.esperados - f.presentes_esperados}</b> · Presentes <b>{f.presentes}</b></Typography>
+            </Paper>
+          ))}
+          {!lista.length && <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>Aún no hay formaciones. Cree una para empezar a pasar lista.</Typography>}
+        </Box>
+      )}
+      {!movil && <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
         <TableContainer>
           <Table size="small">
             <TableHead><TableRow><TableCell>Formación</TableCell><TableCell>Fecha</TableCell><TableCell>Estado</TableCell><TableCell sx={{ minWidth: 220 }}>Han llegado (esperados)</TableCell><TableCell align="right">Faltan</TableCell><TableCell align="right">Presentes</TableCell>{can('formacion') && <TableCell />}</TableRow></TableHead>
@@ -71,7 +95,7 @@ export default function Formaciones() {
             </TableBody>
           </Table>
         </TableContainer>
-      </Paper>
+      </Paper>}
 
       <Dialog open={!!borrar} onClose={() => setBorrar(null)} fullWidth maxWidth="xs">
         <DialogTitle>Eliminar formación</DialogTitle>
@@ -81,7 +105,7 @@ export default function Formaciones() {
         <DialogActions sx={{ p: 2 }}><Button onClick={() => setBorrar(null)}>Cancelar</Button><Button variant="contained" color="error" disabled={busy} onClick={eliminar}>Eliminar</Button></DialogActions>
       </Dialog>
 
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm" fullScreen={movil}>
         <DialogTitle>Nueva formación</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 2, pt: '10px !important' }}>
           <ErrorBox msg={err} />

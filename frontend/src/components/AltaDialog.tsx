@@ -3,6 +3,7 @@ import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent,
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
+import { useMovil } from '../responsive'
 import type { Facetas } from '../types'
 
 const FECHAS = ['NACIMIENTO', 'INICIO NOVEDAD', 'PRESENTACIÓN']
@@ -39,7 +40,7 @@ export default function AltaDialog({ open, fac, onClose, onCreated }: Props) {
     InputLabelProps={FECHAS.includes(k) ? { shrink: true } : undefined} onChange={(e) => set(k, e.target.value)} />
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" fullScreen={useMovil()}>
       <DialogTitle>Agregar funcionario</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 1.6, pt: '10px !important' }}>
         {err && <Alert severity="error">{err}</Alert>}

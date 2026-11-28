@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Box, Button, Chip, MenuItem, Paper, Checkbox, ListItemText, TextField, InputAdornment, Typography } from '@mui/material'
+import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Chip, MenuItem, Paper, Checkbox, ListItemText, TextField, InputAdornment, Typography } from '@mui/material'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import { useMovil } from './responsive'
 import SearchIcon from '@mui/icons-material/Search'
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined'
 import type { Facetas } from './types'
@@ -32,7 +34,7 @@ function Multi({ f, k, label, opts, width = 170 }: { f: Filters; k: string; labe
   const sel = f.get(k)
   const name = (v: string) => opts.find((o) => o.valor === v)?.nombre ?? v
   return (
-    <TextField select size="small" label={label} value={sel} sx={{ minWidth: width, maxWidth: 280, bgcolor: 'background.paper' }}
+    <TextField select size="small" label={label} value={sel} sx={{ minWidth: { xs: 0, sm: width }, maxWidth: { xs: 'none', sm: 280 }, width: { xs: '100%', sm: 'auto' }, bgcolor: 'background.paper' }}
       onChange={(e) => f.set(k, Array.isArray(e.target.value) ? (e.target.value as string[]) : [e.target.value as string])}
       InputLabelProps={{ shrink: true }}
       SelectProps={{ multiple: true, displayEmpty: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map(name).join(', ') : <span style={{ opacity: 0.55 }}>Todos</span>),
@@ -51,13 +53,14 @@ function Multi({ f, k, label, opts, width = 170 }: { f: Filters; k: string; labe
 export default function FilterBar({ f, fac, search = true }: { f: Filters; fac: Facetas | null; search?: boolean }) {
   const q = f.sp.get('q') ?? ''
   const extra = f.sp.get('estado_novedad')
-  return (
-    <Paper variant="outlined" sx={{ p: 1.6, borderColor: 'divider' }}>
-      <Box sx={{ display: 'flex', gap: 1.2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <FilterAltOutlinedIcon fontSize="small" color="primary" />
+  const movil = useMovil()
+  const cuerpo = (
+    <>
+      <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: '1fr 1fr', gap: 1.2, flexWrap: 'wrap', alignItems: 'center' }}>
+        {!movil && <FilterAltOutlinedIcon fontSize="small" color="primary" />}
         {search && (
           <TextField size="small" placeholder="Nombre o cédula" value={q} onChange={(e) => f.set('q', e.target.value ? [e.target.value] : [])}
-            sx={{ width: 190, bgcolor: 'background.paper' }}
+            sx={{ width: { xs: '100%', sm: 190 }, gridColumn: { xs: '1 / -1', sm: 'auto' }, bgcolor: 'background.paper' }}
             InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
         )}
         {fac && <>
@@ -71,10 +74,19 @@ export default function FilterBar({ f, fac, search = true }: { f: Filters; fac: 
         </>}
         <Multi f={f} k="disponible" label="Disponibilidad" width={150}
           opts={[{ valor: 'true', nombre: 'Disponibles' }, { valor: 'false', nombre: 'Fuera de disponibilidad' }]} />
-        {extra && <Chip size="small" label={`Estado de novedad: ${extra}`} onDelete={() => f.set('estado_novedad', [])} />}
-        {f.count > 0 && <Button size="small" onClick={f.clear}>Limpiar ({f.count})</Button>}
+        {extra && <Chip size="small" sx={{ gridColumn: '1 / -1' }} label={`Estado de novedad: ${extra}`} onDelete={() => f.set('estado_novedad', [])} />}
+        {f.count > 0 && <Button size="small" onClick={f.clear} sx={{ gridColumn: '1 / -1' }}>Limpiar ({f.count})</Button>}
       </Box>
       {f.count > 0 && <Typography color="text.secondary" sx={{ fontSize: 11.5, mt: 0.8 }}>Los filtros se combinan: se cumplen todos los campos a la vez; dentro de un campo basta uno de los valores marcados.</Typography>}
-    </Paper>
+    </>
   )
+  if (movil) return (
+    <Accordion variant="outlined" disableGutters sx={{ borderColor: 'divider', '&:before': { display: 'none' } }} defaultExpanded={false}>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><FilterAltOutlinedIcon fontSize="small" color="primary" /><Typography sx={{ fontWeight: 600 }}>Filtros</Typography>{f.count > 0 && <Chip size="small" color="primary" label={f.count} />}</Box>
+      </AccordionSummary>
+      <AccordionDetails sx={{ pt: 0 }}>{cuerpo}</AccordionDetails>
+    </Accordion>
+  )
+  return <Paper variant="outlined" sx={{ p: 1.6, borderColor: 'divider' }}>{cuerpo}</Paper>
 }

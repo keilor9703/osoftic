@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import { api, errMsg, isConflict } from '../api'
 import { useAuth } from '../auth'
+import { useMovil } from '../responsive'
 import type { Funcionario } from '../types'
 import { fmtFecha } from './ui'
 
@@ -69,7 +70,7 @@ export default function NovedadDialog({ open, onClose, onSaved, funcionario, usa
 
   const invalido = modo === 'horas' && (!iF || !iH || !fH || fH <= iH)
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" fullScreen={useMovil()}>
       <DialogTitle>{funcionario?.novedad.texto ? 'Modificar novedad' : 'Registrar novedad'}</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 2, pt: '10px !important' }}>
         {err && <Alert severity="error">{err}</Alert>}
