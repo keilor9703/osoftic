@@ -472,6 +472,6 @@ def test_novedad_programada_no_cuenta_hasta_su_fecha_de_inicio(client):
     assert client.get("/api/novedades?fecha=2026-10-01&estado=programada").json()["total"] == 1
     assert dash(client)["alertas"]["programadas"]["total"] == 1
     dia = client.get("/api/personal?fecha=2026-10-10&q=ALFA").json()["items"][0]             # el día que inicia ya excluye
-    assert dia["novedad"]["estado"] == "vigente" and dia["disponible"] is False and dia["con_novedad"] is True
+    assert dia["novedad"]["estado"] == "por_vencer" and dia["disponible"] is False and dia["con_novedad"] is True
     fin = client.get("/api/personal?fecha=2026-10-16&q=ALFA").json()["items"][0]            # terminó el 15/10
     assert fin["novedad"]["estado"] == "vencida" and fin["disponible"] is True
