@@ -37,6 +37,7 @@ export default function FormacionDetalle() {
   const [tab, setTab] = useState('faltan'); const [q, setQ] = useState('')
   const [err, setErr] = useState('')
   const [agregar, setAgregar] = useState(false)
+  const [borrar, setBorrar] = useState(false)
   const [repro, setRepro] = useState(false); const [rf, setRf] = useState(''); const [rh, setRh] = useState('')
   const [tipoSel, setTipoSel] = useState('')       // al pulsar un parte por tipo, se listan quiénes lo componen
   const ocupado = useRef(false)
@@ -92,6 +93,7 @@ export default function FormacionDetalle() {
           <Typography color="text.secondary" sx={{ fontSize: 13 }}>{f.fecha.split('-').reverse().join('/')} {f.hora ?? ''} · {filtroTxt}{f.descripcion ? ` · ${f.descripcion}` : ''}</Typography>
         </Box>
         {puede && abierta && <Button variant="outlined" onClick={() => { setRf(f.fecha); setRh(f.hora ?? '08:00'); setRepro(true) }}>Cambiar fecha y hora</Button>}
+        {puede && <Button color="error" onClick={() => setBorrar(true)}>Eliminar</Button>}
         {can('exportar') && <Button startIcon={<DownloadIcon />} variant="outlined" onClick={() => download(`/export/formacion/${id}`, {}, `formacion_${id}.xlsx`).catch((e) => setErr(errMsg(e)))}>Exportar</Button>}
         {puede && (abierta
           ? <Button variant="contained" color="warning" onClick={() => accion(() => api.post(`/formaciones/${id}/cerrar`))}>Cerrar formación</Button>
@@ -173,6 +175,12 @@ export default function FormacionDetalle() {
         ))}
         {!lista.length && <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>{tab === 'faltan' && !q ? '¡Todos los esperados ya llegaron!' : 'Sin resultados'}</Typography>}
       </Box>
+      <Dialog open={borrar} onClose={() => setBorrar(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Eliminar formación</DialogTitle>
+        <DialogContent><Typography sx={{ fontSize: 14 }}>Se eliminará «<b>{f.nombre}</b>» con todas sus marcas de llegada ({r.presentes_total} presentes). No se puede deshacer. Si solo terminó, use <b>Cerrar formación</b>: queda guardada y se puede exportar.</Typography></DialogContent>
+        <DialogActions sx={{ p: 2 }}><Button onClick={() => setBorrar(false)}>Cancelar</Button>
+          <Button variant="contained" color="error" onClick={async () => { try { await api.delete(`/formaciones/${id}`); nav('/formaciones') } catch (e) { setErr(errMsg(e)); setBorrar(false) } }}>Eliminar</Button></DialogActions>
+      </Dialog>
       <Dialog open={repro} onClose={() => setRepro(false)} fullWidth maxWidth="xs">
         <DialogTitle>Cambiar fecha y hora de la formación</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 2, pt: '10px !important' }}>

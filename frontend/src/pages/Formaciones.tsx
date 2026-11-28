@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { Autocomplete, Box, Button, Chip, IconButton, Tooltip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { api, errMsg } from '../api'
 import { useAuth, hoyISO } from '../auth'
 import type { Facetas } from '../types'
@@ -20,6 +21,13 @@ export default function Formaciones() {
   const [nombre, setNombre] = useState(''); const [fecha, setFecha] = useState(hoyISO()); const [hora, setHora] = useState(() => new Date().toTimeString().slice(0, 5)); const [desc, setDesc] = useState('')
   const [filtros, setFiltros] = useState<Record<string, string[]>>({})
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
+  const [borrar, setBorrar] = useState<Fm | null>(null)
+  const cargar = () => api.get('/formaciones').then((r) => setLista(r.data)).catch((e) => setErr(errMsg(e)))
+  const eliminar = async () => {
+    if (!borrar) return
+    setBusy(true); setErr('')
+    try { await api.delete(`/formaciones/${borrar.id}`); setBorrar(null); await cargar() } catch (e) { setErr(errMsg(e)); setBorrar(null) } finally { setBusy(false) }
+  }
 
   useEffect(() => {
     api.get('/formaciones').then((r) => setLista(r.data)).catch((e) => setErr(errMsg(e)))
@@ -44,7 +52,7 @@ export default function Formaciones() {
       <Paper variant="outlined" sx={{ borderColor: 'divider' }}>
         <TableContainer>
           <Table size="small">
-            <TableHead><TableRow><TableCell>Formación</TableCell><TableCell>Fecha</TableCell><TableCell>Estado</TableCell><TableCell sx={{ minWidth: 220 }}>Han llegado (esperados)</TableCell><TableCell align="right">Faltan</TableCell><TableCell align="right">Presentes</TableCell></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>Formación</TableCell><TableCell>Fecha</TableCell><TableCell>Estado</TableCell><TableCell sx={{ minWidth: 220 }}>Han llegado (esperados)</TableCell><TableCell align="right">Faltan</TableCell><TableCell align="right">Presentes</TableCell>{can('formacion') && <TableCell />}</TableRow></TableHead>
             <TableBody>
               {lista.map((f) => (
                 <TableRow key={f.id} hover sx={{ cursor: 'pointer' }} onClick={() => nav(`/formaciones/${f.id}`)}>
@@ -56,13 +64,22 @@ export default function Formaciones() {
                     <Typography sx={{ fontSize: 12 }}>{f.presentes_esperados}/{f.esperados}</Typography></Box></TableCell>
                   <TableCell align="right" sx={{ fontWeight: 700, color: f.esperados - f.presentes_esperados ? C.red : C.green }}>{f.esperados - f.presentes_esperados}</TableCell>
                   <TableCell align="right">{f.presentes}</TableCell>
+                  {can('formacion') && <TableCell align="right"><Tooltip title="Eliminar formación"><IconButton size="small" color="error" onClick={(e) => { e.stopPropagation(); setBorrar(f) }}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip></TableCell>}
                 </TableRow>
               ))}
-              {!lista.length && <TableRow><TableCell colSpan={6} align="center" sx={{ py: 6, color: 'text.secondary' }}>Aún no hay formaciones. Cree una para empezar a pasar lista.</TableCell></TableRow>}
+              {!lista.length && <TableRow><TableCell colSpan={7} align="center" sx={{ py: 6, color: 'text.secondary' }}>Aún no hay formaciones. Cree una para empezar a pasar lista.</TableCell></TableRow>}
             </TableBody>
           </Table>
         </TableContainer>
       </Paper>
+
+      <Dialog open={!!borrar} onClose={() => setBorrar(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Eliminar formación</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 14 }}>Se eliminará «<b>{borrar?.nombre}</b>» con todas sus marcas de llegada ({borrar?.presentes ?? 0} presentes). No se puede deshacer. Las novedades y el personal no se tocan.</Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}><Button onClick={() => setBorrar(null)}>Cancelar</Button><Button variant="contained" color="error" disabled={busy} onClick={eliminar}>Eliminar</Button></DialogActions>
+      </Dialog>
 
       <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>Nueva formación</DialogTitle>
