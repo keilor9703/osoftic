@@ -764,3 +764,98 @@ def test_permisos_de_gestion_de_personal(client, env):
     assert con.post("/api/personal", json={"datos": NUEVO}).status_code == 403
     assert con.post("/api/personal/1001/desactivar", json={"motivo": "x"}).status_code == 403
     assert client.delete("/api/personal/4000").status_code == 200                                         # el administrador sí
+
+
+# ------------------------------------------------ tipos de novedad: crear y eliminar
+def _tipo(client, **kw):
+    return client.put("/api/reglas/novedades", json={"tipos": [kw]})
+
+
+def _cat(client):
+    return client.get("/api/reglas/novedades" + Q).json()
+
+
+def test_crear_un_tipo_nuevo_y_usarlo(client):
+    r = _tipo(client, crear=True, nombre="Estudio / Curso externo", color="#aa3366", aparte=False)
+    assert r.status_code == 200, r.text
+    cat = _cat(client)
+    t = next(x for x in cat["por_tipo"] if x["id"] == "ESTUDIO_CURSO_EXTERNO")
+    assert t["nombre"] == "Estudio / Curso externo" and t["color"] == "#aa3366" and t["propio"] is True and t["eliminable"] and t["personas"] == 0
+    assert "ESTUDIO_CURSO_EXTERNO" in {x["id"] for x in cat["tipos"]}                                     # ya se puede elegir al clasificar textos
+    # se usa: una novedad concreta pasa a ese tipo y ese tipo excluye
+    ant = dash(client)["kpis"]["fuerza_disponible"]
+    client.put("/api/reglas/novedades", json={"cambios": [{"texto": "NOVEDAD RARA", "efecto": "excluye", "tipo": "ESTUDIO_CURSO_EXTERNO"}]})
+    d = dash(client)
+    assert any(x["nombre"] == "Estudio / Curso externo" and x["cantidad"] == 1 for x in d["graficos"]["novedades_por_tipo"])
+    assert (client.tmp / "reglas_novedades.json").exists() and "ESTUDIO_CURSO_EXTERNO" in (client.tmp / "reglas_novedades.json").read_text()
+    a = client.get("/api/auditoria").json()["items"]
+    assert any(x["campo"] == "TIPO DE NOVEDAD · ESTUDIO_CURSO_EXTERNO" and x["valor_nuevo"].startswith("creado") for x in a)
+
+
+def test_crear_tipo_y_usarlo_en_el_mismo_lote_y_validaciones(client):
+    r = client.put("/api/reglas/novedades", json={"tipos": [{"crear": True, "nombre": "Misión especial", "aparte": True}],
+                                                  "cambios": [{"texto": "NOVEDAD RARA", "efecto": "excluye", "tipo": "MISION_ESPECIAL"}]})
+    assert r.status_code == 200, r.text
+    fid = client.post("/api/formaciones", json={"nombre": "B", "fecha": HOY, "filtros": {"turno": ["B"]}}).json()["formacion"]["id"]
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert [t["nombre"] for t in d["partes_aparte"]] == ["Misión especial"]                                # el tipo nuevo también puede ser parte aparte
+    assert _tipo(client, crear=True, nombre="misión ESPECIAL").status_code == 422                          # nombre repetido
+    assert _tipo(client, crear=True, nombre="Vacaciones").status_code == 422
+    assert _tipo(client, crear=True, nombre="   ").status_code == 422
+    assert _tipo(client, crear=True, nombre="X", color="rojo").status_code == 422
+    assert _tipo(client, crear=True, nombre="!!!").status_code == 422
+
+
+def test_no_se_elimina_un_tipo_que_las_novedades_reales_usan(client):
+    r = _tipo(client, tipo="VACACIONES", eliminar=True)
+    assert r.status_code == 422 and "lo usan" in r.json()["detail"] and "«VACACIONES»" in r.json()["detail"]
+    assert "VACACIONES" in {x["id"] for x in _cat(client)["tipos"]}                                         # sigue ahí
+    assert _tipo(client, tipo="SIN_CLASIFICAR", eliminar=True).status_code == 422                          # tipo del sistema
+    assert _tipo(client, tipo="NO_EXISTE", eliminar=True).status_code == 422
+
+
+def test_eliminar_tipo_creado_sin_uso_y_reponer_un_tipo_base(client):
+    _tipo(client, crear=True, nombre="Temporal")
+    assert _tipo(client, tipo="TEMPORAL", eliminar=True).status_code == 200
+    assert "TEMPORAL" not in {x["id"] for x in _cat(client)["tipos"]}
+    # tipo base sin uso hoy (DESCANSO): se oculta y se puede reponer
+    assert _tipo(client, tipo="DESCANSO", eliminar=True).status_code == 200
+    cat = _cat(client)
+    assert "DESCANSO" not in {x["id"] for x in cat["tipos"]} and cat["tipos_eliminados"] == [{"id": "DESCANSO", "nombre": "Descanso"}]
+    assert _tipo(client, tipo="DESCANSO", reponer=True).status_code == 200
+    assert "DESCANSO" in {x["id"] for x in _cat(client)["tipos"]} and _cat(client)["tipos_eliminados"] == []
+    assert _tipo(client, tipo="DESCANSO", reponer=True).status_code == 422
+    acciones = [x["valor_nuevo"] for x in client.get("/api/auditoria").json()["items"] if "TIPO DE NOVEDAD" in x["campo"]]
+    assert "eliminado" in acciones
+
+
+def test_reclasificar_y_eliminar_en_el_mismo_lote(client):
+    _tipo(client, crear=True, nombre="Temporal")
+    client.put("/api/reglas/novedades", json={"cambios": [{"texto": "NOVEDAD RARA", "efecto": "excluye", "tipo": "TEMPORAL"}]})
+    assert _tipo(client, tipo="TEMPORAL", eliminar=True).status_code == 422                                  # en uso
+    r = client.put("/api/reglas/novedades", json={"cambios": [{"texto": "NOVEDAD RARA", "efecto": "excluye", "tipo": "PERMISO"}],
+                                                  "tipos": [{"tipo": "TEMPORAL", "eliminar": True}]})
+    assert r.status_code == 200, r.text                                                                      # primero se reclasifica, luego se elimina
+    assert "TEMPORAL" not in {x["id"] for x in _cat(client)["tipos"]}
+    assert next(n for n in _cat(client)["novedades"] if n["texto"] == "NOVEDAD RARA")["tipo"] == "PERMISO"
+
+
+def test_un_tipo_eliminado_no_rompe_los_calculos(client):
+    _tipo(client, tipo="DESCANSO", eliminar=True)
+    d = dash(client)                                                                                          # el panel sigue funcionando
+    assert d["kpis"]["fuerza_efectiva"] == 11
+    # una regla general que apunta a un tipo eliminado cae en "sin clasificar" (y se excluye por prudencia)
+    p = _pers(client, "ALFA")
+    client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": "DESCANSO COMPENSADO", "inicio": HOY, "dias": 2})
+    n = _pers(client, "ALFA")["novedad"]
+    assert n["tipo"] == "SIN_CLASIFICAR" and n["efecto"] == "excluye"
+
+
+def test_tipos_persisten_al_reiniciar(client, env):
+    _tipo(client, crear=True, nombre="Estudio")
+    _tipo(client, tipo="DESCANSO", eliminar=True)
+    app2 = create_app(env[0].state.ctx.settings)                                                              # "reinicio": nueva instancia, mismos archivos
+    c2 = TestClient(app2)
+    t = c2.post("/api/auth/login", json={"username": "admin", "password": "osoftic2026"}).json()["access_token"]
+    ids = {x["id"] for x in c2.get("/api/reglas/novedades" + Q, headers={"Authorization": f"Bearer {t}"}).json()["tipos"]}
+    assert "ESTUDIO" in ids and "DESCANSO" not in ids

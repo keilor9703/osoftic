@@ -48,6 +48,20 @@ class Reglas:
     fin_exclusivo: bool = True   # la fecha de presentación ya es día disponible
     overrides: dict = field(default_factory=dict)   # texto normalizado -> {texto, tipo, efecto} (editable desde la app)
     tipos_cfg: dict = field(default_factory=dict)   # tipo -> {efecto?, aparte?} (editable desde la app)
+    tipos_base: dict = field(default_factory=dict)  # tipos definidos en reglas.yaml
+    tipos_propios: dict = field(default_factory=dict)      # tipos creados desde la app: id -> {nombre, color, aparte?}
+    tipos_eliminados: list = field(default_factory=list)   # ids de tipos base ocultados desde la app
+
+    # --- tipos de novedad efectivos (yaml + creados - eliminados) ------------
+    def con_editables(self, overrides: dict, tipos_cfg: dict, propios: dict, eliminados) -> "Reglas":
+        import dataclasses
+        r = dataclasses.replace(self, overrides=overrides, tipos_cfg=tipos_cfg, tipos_propios=propios, tipos_eliminados=list(eliminados))
+        elim = set(r.tipos_eliminados)
+        tipos = {k: dict(v) for k, v in r.tipos_base.items() if k not in elim}
+        for k, v in r.tipos_propios.items():
+            tipos[k] = {"id": k, "nombre": v["nombre"], "color": v.get("color", "#7a8794"), "aparte": bool(v.get("aparte", False)), "propio": True}
+        r.tipos = tipos
+        return r
 
     # --- jerarquía ----------------------------------------------------------
     def rango(self, grado) -> int:
@@ -74,11 +88,11 @@ class Reglas:
     def explicar(self, texto) -> dict:
         """Cómo se clasifica un texto de novedad y por qué (excepción propia > regla > por defecto)."""
         t = norm(texto)
-        if t in self.overrides:
+        if t in self.overrides and self.overrides[t]["tipo"] in self.tipos:
             o = self.overrides[t]
             return {"tipo": o["tipo"], "efecto": o["efecto"], "origen": "personalizada", "patron": None}
         for patron, tipo, efecto in self.reglas_novedad:
-            if patron.search(t):
+            if patron.search(t) and tipo in self.tipos:
                 fijo = self.tipos_cfg.get(tipo, {}).get("efecto")
                 if fijo:   # el efecto configurado para TODO el tipo prevalece sobre la regla general
                     return {"tipo": tipo, "efecto": fijo, "origen": "tipo", "patron": patron.pattern}
@@ -116,7 +130,7 @@ def load_reglas(path: Path) -> Reglas:
     x = raw["excel"]
     return Reglas(
         raw=raw, hoja=x["hoja"], columnas=x["columnas"], columnas_fecha=x.get("columnas_fecha", []),
-        columnas_no_editables=x.get("columnas_no_editables", []), categorias=cats, tipos=tipos,
+        columnas_no_editables=x.get("columnas_no_editables", []), categorias=cats, tipos=tipos, tipos_base={k: dict(v) for k, v in tipos.items()},
         reglas_novedad=reglas, efecto_defecto=nov.get("efecto_por_defecto", "excluye"),
         vencidas_no_excluyen=nov.get("vencidas_no_excluyen", True),
         dias_proximas=nov.get("dias_proximas_a_vencer", 7),

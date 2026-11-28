@@ -36,15 +36,60 @@ def catalogo(ctx: Context, hoy) -> dict:
         vig = sum(1 for r in regs if r["novedad"]["tipo"] == t["id"] and r["novedad"]["vigente"])
         por_tipo.append({"id": t["id"], "nombre": t["nombre"], "color": t.get("color"), "personas": vig,
                          "efecto": R.tipos_cfg.get(t["id"], {}).get("efecto"), "aparte": R.es_aparte(t["id"]),
-                         "textos": sum(1 for f in filas if f["tipo"] == t["id"])})
-    return {"novedades": filas, "por_tipo": por_tipo,
+                         "textos": sum(1 for f in filas if f["tipo"] == t["id"]), "propio": bool(t.get("propio")),
+                         "eliminable": t["id"] != "SIN_CLASIFICAR"})
+    eliminados = [{"id": k, "nombre": R.tipos_base[k]["nombre"]} for k in R.tipos_eliminados if k in R.tipos_base]
+    return {"novedades": filas, "por_tipo": por_tipo, "tipos_eliminados": eliminados,
             "efectos": [{"id": e, "nombre": ETIQUETA[e]} for e in EFECTOS],
             "tipos": [{"id": t["id"], "nombre": t["nombre"]} for t in R.tipos.values()]}
 
 
+def _slug(nombre: str) -> str:
+    import re
+    return re.sub(r"[^A-Z0-9]+", "_", norm(nombre)).strip("_")[:30]
+
+
 def _con_cambios(ctx: Context, cambios: list[dict], tipos: list[dict]):
+    """Aplica en memoria los cambios pedidos y devuelve (overrides, tipos_cfg, propios, eliminados, reglas_resultantes)."""
     R = ctx.reglas
     ov, tcfg = dict(R.overrides), {k: dict(v) for k, v in R.tipos_cfg.items()}
+    propios, elim = {k: dict(v) for k, v in R.tipos_propios.items()}, set(R.tipos_eliminados)
+    por_eliminar: list[str] = []
+
+    # 1) crear / reponer / eliminar tipos (antes de todo, para que el resto pueda usarlos)
+    for t in tipos:
+        if t.get("crear"):
+            nombre = (t.get("nombre") or "").strip()
+            if not nombre or len(nombre) > 40:
+                raise ValidationFailed("El nombre del tipo es obligatorio (máximo 40 caracteres)")
+            tid = _slug(nombre)
+            if not tid:
+                raise ValidationFailed("El nombre del tipo debe contener letras o números")
+            existentes = {k for k in R.tipos_base} | set(propios)
+            if tid in existentes and tid not in elim or any(norm(x["nombre"]) == norm(nombre) for x in R.tipos.values()):
+                raise ValidationFailed(f"Ya existe un tipo de novedad llamado «{nombre}»")
+            color = t.get("color") or "#7a8794"
+            import re
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise ValidationFailed("El color debe tener formato #RRGGBB")
+            if tid in elim:
+                elim.discard(tid)          # reutiliza el id de un tipo base eliminado
+            else:
+                propios[tid] = {"nombre": nombre, "color": color, "aparte": bool(t.get("aparte"))}
+        elif t.get("reponer"):
+            if t.get("tipo") not in elim:
+                raise ValidationFailed("Ese tipo no está eliminado")
+            elim.discard(t["tipo"])
+        elif t.get("eliminar"):
+            tid = t.get("tipo")
+            if tid == "SIN_CLASIFICAR":
+                raise ValidationFailed("El tipo «Sin clasificar» es del sistema y no se puede eliminar")
+            if tid not in R.tipos:
+                raise ValidationFailed(f"Tipo de novedad inválido: {tid}")
+            por_eliminar.append(tid)
+
+    # 2) ajustes por texto
+    tipos_ok = set(R.con_editables(ov, tcfg, propios, elim).tipos)
     for c in cambios:
         texto = (c.get("texto") or "").strip()
         if not texto:
@@ -56,12 +101,16 @@ def _con_cambios(ctx: Context, cambios: list[dict], tipos: list[dict]):
         if c.get("efecto") not in EFECTOS:
             raise ValidationFailed(f"Efecto inválido para «{texto}»")
         tipo = c.get("tipo") or R.explicar(texto)["tipo"]
-        if tipo not in R.tipos:
+        if tipo not in tipos_ok:
             raise ValidationFailed(f"Tipo de novedad inválido: {tipo}")
         ov[k] = {"texto": texto, "tipo": tipo, "efecto": c["efecto"]}
+
+    # 3) efecto / parte aparte por tipo
     for t in tipos:
+        if t.get("crear") or t.get("reponer") or t.get("eliminar"):
+            continue
         tid = t.get("tipo")
-        if tid not in R.tipos:
+        if tid not in tipos_ok:
             raise ValidationFailed(f"Tipo de novedad inválido: {tid}")
         if t.get("restaurar"):
             tcfg.pop(tid, None)
@@ -78,12 +127,35 @@ def _con_cambios(ctx: Context, cambios: list[dict], tipos: list[dict]):
             cfg["aparte"] = bool(t["aparte"])
         if not cfg:
             tcfg.pop(tid, None)
-    return ov, tcfg, dataclasses.replace(R, overrides=ov, tipos_cfg=tcfg)
+
+    # 4) eliminar: solo si, con todos los cambios aplicados, ninguna novedad real queda clasificada en ese tipo
+    if por_eliminar:
+        antes = R.con_editables(ov, tcfg, propios, elim)       # el tipo aún existe: así se ve quién lo usa
+        usados: dict[str, set] = {}
+        for r in ctx.registros(inactivos="todos"):
+            if r["novedad"]["texto"]:
+                tp = antes.explicar(r["novedad"]["texto"])["tipo"]
+                if tp in por_eliminar:
+                    usados.setdefault(tp, set()).add(r["novedad"]["texto"])
+        for k, o in antes.overrides.items():
+            if o["tipo"] in por_eliminar:
+                usados.setdefault(o["tipo"], set()).add(o["texto"])
+        for tid, textos in usados.items():
+            nombre = R.tipos[tid]["nombre"]
+            muestra = ", ".join(f"«{x}»" for x in sorted(textos)[:4])
+            raise ValidationFailed(f"No se puede eliminar «{nombre}»: lo usan {len(textos)} novedad(es) ({muestra}). Reclasifíquelas primero a otro tipo.")
+        for tid in por_eliminar:
+            if tid in propios:
+                propios.pop(tid)
+            else:
+                elim.add(tid)
+            tcfg.pop(tid, None)
+    return ov, tcfg, propios, elim, R.con_editables(ov, tcfg, propios, elim)
 
 
 def simular(ctx: Context, cambios: list[dict], hoy, tipos: list[dict] | None = None) -> dict:
     """Muestra cómo cambiarían los partes SIN guardar nada."""
-    _, _, alt = _con_cambios(ctx, cambios, tipos or [])
+    alt = _con_cambios(ctx, cambios, tipos or [])[4]
     antes, despues = ctx.registros(hoy), ctx.registros(hoy, reglas=alt)
     a = {r["id"]: r for r in antes}
     afectados = []
@@ -100,22 +172,29 @@ def simular(ctx: Context, cambios: list[dict], hoy, tipos: list[dict] | None = N
 
 def aplicar(ctx: Context, cambios: list[dict], usuario: str, tipos: list[dict] | None = None) -> dict:
     tipos = tipos or []
-    ov, tcfg, _ = _con_cambios(ctx, cambios, tipos)
     R = ctx.reglas
-    previos = {c["texto"]: R.explicar(c["texto"]) for c in cambios}
-    previos_tipo = {t["tipo"]: dict(R.tipos_cfg.get(t["tipo"], {})) for t in tipos}
-    ctx.guardar_editables(ov, tcfg)
+    ov, tcfg, propios, elim, nueva = _con_cambios(ctx, cambios, tipos)
+    textos = [c["texto"] for c in cambios]
+    previos = {t: R.explicar(t) for t in textos}
+    cfg_prev = {t["tipo"]: dict(R.tipos_cfg.get(t["tipo"], {})) for t in tipos if t.get("tipo")}
+    tipos_antes = dict(R.tipos)
+    ctx.guardar_editables(ov, tcfg, propios, elim)
     diffs = []
-    for c in cambios:
-        nuevo, ant = R.explicar(c["texto"]), previos[c["texto"]]
+    for t in textos:
+        nuevo, ant = nueva.explicar(t), previos[t]
         if (ant["efecto"], ant["tipo"]) != (nuevo["efecto"], nuevo["tipo"]):
-            diffs.append({"campo": f"REGLA NOVEDAD · {c['texto']}", "anterior": f"{ant['tipo']} / {ant['efecto']}",
-                          "nuevo": ("restaurada a la regla general: " if c.get("restaurar") else "") + f"{nuevo['tipo']} / {nuevo['efecto']}"})
-    for t in tipos:
-        ahora = dict(R.tipos_cfg.get(t["tipo"], {}))
-        if ahora != previos_tipo[t["tipo"]]:
-            fmt = lambda d: f"efecto={d.get('efecto', 'según cada novedad')}, parte aparte={d.get('aparte', 'por defecto')}"
-            diffs.append({"campo": f"REGLA TIPO · {t['tipo']}", "anterior": fmt(previos_tipo[t["tipo"]]), "nuevo": fmt(ahora)})
+            rest = any(c.get("restaurar") and c["texto"] == t for c in cambios)
+            diffs.append({"campo": f"REGLA NOVEDAD · {t}", "anterior": f"{ant['tipo']} / {ant['efecto']}",
+                          "nuevo": ("restaurada a la regla general: " if rest else "") + f"{nuevo['tipo']} / {nuevo['efecto']}"})
+    for k in sorted(set(nueva.tipos) - set(tipos_antes)):
+        diffs.append({"campo": f"TIPO DE NOVEDAD · {k}", "anterior": None, "nuevo": f"creado: {nueva.tipos[k]['nombre']}"})
+    for k in sorted(set(tipos_antes) - set(nueva.tipos)):
+        diffs.append({"campo": f"TIPO DE NOVEDAD · {k}", "anterior": tipos_antes[k]["nombre"], "nuevo": "eliminado"})
+    fmt = lambda d: f"efecto={d.get('efecto', 'según cada novedad')}, parte aparte={d.get('aparte', 'por defecto')}"
+    for tid, prev in cfg_prev.items():
+        ahora = dict(nueva.tipos_cfg.get(tid, {}))
+        if ahora != prev and tid in nueva.tipos:
+            diffs.append({"campo": f"REGLA TIPO · {tid}", "anterior": fmt(prev), "nuevo": fmt(ahora)})
     if diffs:
         ctx.audit.registrar(usuario, "regla_modificada", "", "", diffs)
     return {"cambios": len(diffs)}

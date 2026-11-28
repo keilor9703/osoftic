@@ -244,7 +244,12 @@ class CambioRegla(BaseModel):
 
 
 class CambioTipo(BaseModel):
-    tipo: str = Field(min_length=1, max_length=60)
+    tipo: str | None = Field(None, max_length=60)
+    crear: bool = False                # crea un tipo nuevo (requiere nombre; color opcional)
+    nombre: str | None = Field(None, max_length=40)
+    color: str | None = Field(None, max_length=7)
+    eliminar: bool = False             # elimina el tipo (solo si ninguna novedad real lo usa)
+    reponer: bool = False              # vuelve a mostrar un tipo base eliminado
     efecto: str | None = None          # excluye | no_excluye | ignora | segun_texto (quita el efecto fijo del tipo)
     aparte: bool | None = None         # mostrar este tipo como parte aparte en las formaciones
     restaurar: bool = False

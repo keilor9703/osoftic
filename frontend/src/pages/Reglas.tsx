@@ -5,6 +5,8 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmberRounded'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import RestoreIcon from '@mui/icons-material/RestoreOutlined'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
+import AddIcon from '@mui/icons-material/Add'
 import { api, errMsg } from '../api'
 import { useAuth } from '../auth'
 import type { Parte } from '../types'
@@ -13,8 +15,8 @@ import { ErrorBox, Panel } from '../components/ui'
 import { C } from '../theme'
 
 interface Fila { clave: string; texto: string; personas: number; vigentes: number; tipo: string; efecto: string; origen: 'personalizada' | 'regla' | 'defecto'; patron: string | null }
-interface TipoCfg { id: string; nombre: string; color: string | null; personas: number; efecto: string | null; aparte: boolean; textos: number }
-interface Cat { por_tipo: TipoCfg[]; novedades: Fila[]; efectos: { id: string; nombre: string }[]; tipos: { id: string; nombre: string }[] }
+interface TipoCfg { id: string; nombre: string; color: string | null; personas: number; efecto: string | null; aparte: boolean; textos: number; propio: boolean; eliminable: boolean }
+interface Cat { tipos_eliminados: { id: string; nombre: string }[]; por_tipo: TipoCfg[]; novedades: Fila[]; efectos: { id: string; nombre: string }[]; tipos: { id: string; nombre: string }[] }
 interface Check { id: string; ok: boolean; nivel: 'ok' | 'aviso' | 'error' | 'info'; titulo: string; detalle: string }
 interface Sim { antes: { disponible: Parte; novedades: Parte }; despues: { disponible: Parte; novedades: Parte }; total_afectados: number; afectados: { id: string; nombre: string; grado: string; novedad: string; antes: { disponible: boolean; con_novedad: boolean }; despues: { disponible: boolean; con_novedad: boolean } }[] }
 type Edit = { efecto: string; tipo: string; restaurar?: boolean }
@@ -32,7 +34,13 @@ export default function Reglas() {
   const [tipoEdits, setTipoEdits] = useState<Record<string, { efecto?: string; aparte?: boolean }>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(''); const [ok, setOk] = useState('')
-  const [nt, setNt] = useState(''); const [ne, setNe] = useState('excluye')
+  const [nt, setNt] = useState(''); const [ne, setNe] = useState('excluye'); const [ntipo, setNtipo] = useState('ADMINISTRATIVA')
+  const [tn, setTn] = useState(''); const [tc, setTc] = useState('#6b5ca5'); const [tdel, setTdel] = useState<TipoCfg | null>(null)
+  // crear / eliminar / reponer tipos: se guardan al instante (no cambian a nadie hasta que se usen)
+  const tipoAccion = async (t: Record<string, unknown>, msg: string) => {
+    setBusy(true); setErr('')
+    try { await api.put('/reglas/novedades', { tipos: [t] }); setOk(msg); cargar() } catch (e) { setErr(errMsg(e)) } finally { setBusy(false); setTdel(null) }
+  }
 
   const cargar = useCallback(() => {
     api.get('/reglas/novedades', { params: { fecha } }).then((r) => setCat(r.data)).catch((e) => setErr(errMsg(e)))
@@ -77,8 +85,8 @@ export default function Reglas() {
   const agregar = () => {
     const t = nt.trim(); if (!t) return
     const clave = t.toUpperCase()
-    const f: Fila = { clave, texto: t, personas: 0, vigentes: 0, tipo: 'ADMINISTRATIVA', efecto: ne, origen: 'personalizada', patron: null }
-    setNuevas((n) => [f, ...n]); setEdits((e) => ({ ...e, [clave]: { efecto: ne, tipo: 'ADMINISTRATIVA' } })); setNt('')
+    const f: Fila = { clave, texto: t, personas: 0, vigentes: 0, tipo: ntipo, efecto: ne, origen: 'personalizada', patron: null }
+    setNuevas((n) => [f, ...n]); setEdits((e) => ({ ...e, [clave]: { efecto: ne, tipo: ntipo } })); setNt('')
   }
 
   if (!cat) return <Box sx={{ display: 'grid', placeItems: 'center', height: 300 }}><CircularProgress /></Box>
@@ -116,9 +124,18 @@ export default function Reglas() {
           El efecto de un tipo se aplica a <b>todas</b> las novedades de ese tipo (un ajuste puesto sobre un texto concreto, más abajo, tiene prioridad).
           Con <b>parte aparte</b>, en las formaciones esas personas no se mezclan con las novedades: salen en su propio parte (p. ej. comisión), no se esperan ni cuentan como faltantes.
         </Typography>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
+          <TextField size="small" label="Nuevo tipo de novedad" placeholder="Ej.: Estudio, Misión especial" value={tn} onChange={(e) => setTn(e.target.value)} sx={{ minWidth: 280 }} inputProps={{ maxLength: 40 }} />
+          <Tooltip title="Color del tipo en gráficos y listas"><Box component="input" type="color" value={tc} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTc(e.target.value)} sx={{ width: 42, height: 38, border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 0.3, bgcolor: 'background.paper', cursor: 'pointer' }} /></Tooltip>
+          <Button variant="outlined" startIcon={<AddIcon />} disabled={!tn.trim() || busy} onClick={() => { tipoAccion({ crear: true, nombre: tn.trim(), color: tc }, `Tipo «${tn.trim()}» creado. Ya puede asignarlo a novedades y configurarlo abajo.`); setTn('') }}>Agregar tipo</Button>
+          {cat.tipos_eliminados.length > 0 && <Box sx={{ display: 'flex', gap: 0.8, alignItems: 'center', flexWrap: 'wrap', ml: 'auto' }}>
+            <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>Eliminados:</Typography>
+            {cat.tipos_eliminados.map((x) => <Chip key={x.id} size="small" label={`${x.nombre} · restaurar`} onClick={() => tipoAccion({ tipo: x.id, reponer: true }, `Tipo «${x.nombre}» restaurado.`)} icon={<RestoreIcon />} />)}
+          </Box>}
+        </Box>
         <TableContainer>
           <Table size="small">
-            <TableHead><TableRow><TableCell>Tipo</TableCell><TableCell align="right">Personas con novedad vigente</TableCell><TableCell>Efecto del tipo</TableCell><TableCell align="center">Parte aparte en formaciones</TableCell></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>Tipo</TableCell><TableCell align="right">Personas con novedad vigente</TableCell><TableCell>Efecto del tipo</TableCell><TableCell align="center">Parte aparte en formaciones</TableCell><TableCell /></TableRow></TableHead>
             <TableBody>
               {cat.por_tipo.map((t) => {
                 const ed = tipoEdits[t.id] ?? {}; const ef = ed.efecto ?? (t.efecto ?? 'segun_texto'); const ap = ed.aparte ?? t.aparte
@@ -133,6 +150,7 @@ export default function Reglas() {
                       </Select>
                     </TableCell>
                     <TableCell align="center"><Switch checked={ap} onChange={(e) => setTipo(t, { aparte: e.target.checked })} color="secondary" /></TableCell>
+                    <TableCell align="right">{t.eliminable && <Tooltip title={t.textos ? `Lo usan ${t.textos} novedad(es): reclasifíquelas para poder eliminarlo` : 'Eliminar este tipo'}><span><IconButton size="small" color="error" disabled={busy} onClick={() => setTdel(t)}><DeleteOutlineIcon fontSize="small" /></IconButton></span></Tooltip>}</TableCell>
                   </TableRow>)
               })}
             </TableBody>
@@ -146,6 +164,9 @@ export default function Reglas() {
           <TextField size="small" label="Agregar una novedad que aún no está en el Excel" value={nt} onChange={(e) => setNt(e.target.value)} sx={{ minWidth: 320 }} />
           <Select size="small" value={ne} onChange={(e) => setNe(e.target.value)} sx={{ minWidth: 250 }}>
             {cat.efectos.map((x) => <MenuItem key={x.id} value={x.id}>{x.nombre}</MenuItem>)}
+          </Select>
+          <Select size="small" value={ntipo} onChange={(e) => setNtipo(e.target.value)} sx={{ minWidth: 180 }}>
+            {cat.tipos.map((x) => <MenuItem key={x.id} value={x.id}>{x.nombre}</MenuItem>)}
           </Select>
           <Button onClick={agregar} disabled={!nt.trim()}>Agregar</Button>
         </Box>
@@ -180,6 +201,17 @@ export default function Reglas() {
           </Table>
         </TableContainer>
       </Panel>
+
+      <Dialog open={!!tdel} onClose={() => setTdel(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Eliminar el tipo «{tdel?.nombre}»</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 14 }}>
+            {tdel?.textos ? <>Este tipo lo usan <b>{tdel.textos}</b> novedad(es) del Excel: el sistema no permitirá eliminarlo hasta que las reclasifique a otro tipo (en la tabla de abajo).</>
+              : <>No hay novedades usando este tipo. {tdel?.propio ? 'Se borrará del todo.' : 'Se ocultará y podrá restaurarlo desde «Eliminados».'}</>}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}><Button onClick={() => setTdel(null)}>Cancelar</Button><Button variant="contained" color="error" disabled={busy} onClick={() => tdel && tipoAccion({ tipo: tdel.id, eliminar: true }, `Tipo «${tdel.nombre}» eliminado.`)}>Eliminar</Button></DialogActions>
+      </Dialog>
 
       <Dialog open={!!sim} onClose={() => setSim(null)} fullWidth maxWidth="md">
         <DialogTitle>Impacto de los cambios (no se ha guardado nada)</DialogTitle>

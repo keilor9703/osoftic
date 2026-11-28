@@ -21,8 +21,9 @@ class Context:
         self.overrides_path = s.overrides_file
         self.formaciones_db = s.formaciones_file
         self.syncer = None
+        ed = self.leer_editables()
+        self.reglas = self.reglas.con_editables(ed["novedades"], ed["tipos"], ed["tipos_propios"], ed["tipos_eliminados"])
         self.inactivos = InactivosStore(s.inactivos_file)
-        self.reglas.overrides, self.reglas.tipos_cfg = self.leer_editables()
         self.repo = ExcelRepository(s.excel_path, self.reglas.hoja, s.backup_dir, s.max_backups,
                                     self.reglas.columnas_fecha, self.reglas.columnas_no_editables)
         self.audit = AuditRepository(s.audit_db)
@@ -40,21 +41,25 @@ class Context:
     def columnas(self) -> list[str]:
         return self.repo.snapshot()["columns"]
 
-    def leer_editables(self) -> tuple[dict, dict]:
+    def leer_editables(self) -> dict:
         try:
             d = json.loads(self.overrides_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {}, {}
-        if "novedades" in d or "tipos" in d:
-            return d.get("novedades", {}), d.get("tipos", {})
-        return d, {}          # formato anterior: solo excepciones por texto
+            d = {}
+        if not ({"novedades", "tipos", "tipos_propios", "tipos_eliminados"} & set(d)):
+            d = {"novedades": d}          # formato anterior: solo excepciones por texto
+        return {"novedades": d.get("novedades", {}), "tipos": d.get("tipos", {}),
+                "tipos_propios": d.get("tipos_propios", {}), "tipos_eliminados": d.get("tipos_eliminados", [])}
 
-    def guardar_editables(self, overrides: dict, tipos_cfg: dict) -> None:
+    def guardar_editables(self, overrides: dict, tipos_cfg: dict, propios: dict | None = None, eliminados=None) -> None:
+        propios = self.reglas.tipos_propios if propios is None else propios
+        eliminados = self.reglas.tipos_eliminados if eliminados is None else list(eliminados)
         self.overrides_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.overrides_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"novedades": overrides, "tipos": tipos_cfg}, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps({"novedades": overrides, "tipos": tipos_cfg, "tipos_propios": propios, "tipos_eliminados": eliminados},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self.overrides_path)
-        self.reglas.overrides, self.reglas.tipos_cfg = overrides, tipos_cfg
+        self.reglas = self.reglas.con_editables(overrides, tipos_cfg, propios, eliminados)
 
     def registros(self, hoy: date | None = None, reglas: Reglas | None = None, inactivos: str = "no") -> list[dict]:
         """inactivos: 'no' (por defecto: solo personal activo), 'solo' o 'todos'."""
