@@ -43,7 +43,7 @@ export default function Novedades() {
       <Paper variant="outlined" sx={{ p: 2, borderColor: 'divider', display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         <ToggleButtonGroup size="small" exclusive value={estado} onChange={(_, v) => v !== null && setEstado(v)}>
           <ToggleButton value="activas">Activas</ToggleButton><ToggleButton value="por_vencer">Por vencer</ToggleButton>
-          <ToggleButton value="vencida">Vencidas</ToggleButton><ToggleButton value="">Todas</ToggleButton>
+          <ToggleButton value="programada">Programadas</ToggleButton><ToggleButton value="vencida">Vencidas</ToggleButton><ToggleButton value="">Todas</ToggleButton>
         </ToggleButtonGroup>
         <TextField size="small" placeholder="Buscar funcionario o novedad" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 240, bgcolor: 'background.paper' }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
@@ -69,7 +69,7 @@ export default function Novedades() {
                   <TableCell sx={{ fontWeight: 700 }}>{f.datos['GR']}</TableCell><TableCell>{f.datos['APELLIDOS Y NOMBRES']}</TableCell><TableCell>{f.datos['GRUPO'] ?? '—'}</TableCell>
                   <TableCell>{f.novedad.texto}</TableCell><TableCell>{f.novedad.tipo}</TableCell>
                   <TableCell>{fmtFecha(f.novedad.inicio)}</TableCell><TableCell align="right">{f.novedad.dias ?? '—'}</TableCell>
-                  <TableCell>{fmtFecha(f.novedad.fin)}{f.novedad.dias_restantes != null && f.novedad.dias_restantes >= 0 ? <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary' }}> · faltan {f.novedad.dias_restantes} d</Typography> : null}</TableCell>
+                  <TableCell>{fmtFecha(f.novedad.fin)}{f.novedad.dias_para_inicio != null ? <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary' }}> · inicia en {f.novedad.dias_para_inicio} d</Typography> : null}{f.novedad.dias_restantes != null && f.novedad.dias_restantes >= 0 ? <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary' }}> · faltan {f.novedad.dias_restantes} d</Typography> : null}</TableCell>
                   <TableCell><EstadoChip n={f.novedad} disponible={f.disponible} /></TableCell>
                   {puede && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title="Modificar"><IconButton size="small" onClick={() => setDlg({ open: true, f })}><EditIcon fontSize="small" /></IconButton></Tooltip>

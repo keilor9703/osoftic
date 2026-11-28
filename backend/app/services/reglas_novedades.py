@@ -106,6 +106,8 @@ def verificacion(ctx: Context, hoy) -> list[dict]:
     sc = [r for r in regs if r["novedad"]["tipo"] == "SIN_CLASIFICAR"]
     add("novs", not sc, "Todas las novedades tienen regla",
         "Todas con regla" if not sc else f"{len(sc)} persona(s) con novedad sin regla (se excluyen por prudencia): " + ", ".join(sorted({r['novedad']['texto'] for r in sc})))
+    prog = [r for r in regs if r["novedad"]["estado"] == "programada"]
+    add("prog", True, "Novedades programadas", "Ninguna" if not prog else f"{len(prog)} novedad(es) aún no inician: no afectan los partes hasta su fecha de inicio", "info" if prog else "ok")
     ven = [r for r in regs if r["novedad"]["estado"] == "vencida"]
     add("vencidas", not ven, "Sin novedades vencidas", "Ninguna" if not ven else f"{len(ven)} novedad(es) con fecha de fin ya pasada: actualícelas o finalícelas")
     sf = [r for r in regs if r["novedad"]["texto"] and not r["novedad"]["fin"] and r["novedad"]["efecto"] != "ignora"]

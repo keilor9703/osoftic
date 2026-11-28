@@ -35,6 +35,7 @@ def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
     alertas = {
         "vencidas": [r for r in registros if r["novedad"]["estado"] == "vencida"],
         "por_vencer": [r for r in registros if r["novedad"]["estado"] == "por_vencer"],
+        "programadas": [r for r in registros if r["novedad"]["estado"] == "programada"],
         "novedad_sin_clasificar": [r for r in registros if r["novedad"]["tipo"] == "SIN_CLASIFICAR"],
         "grado_sin_clasificar": [r for r in registros if r["categoria"] is None],
         "novedad_sin_fecha": [r for r in registros if r["novedad"]["texto"] and not r["novedad"]["fin"] and r["novedad"]["efecto"] != "ignora"],

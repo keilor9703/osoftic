@@ -459,3 +459,19 @@ def test_health_acepta_get_y_head_sin_login(client):
     c = TestClient(client.app)
     assert c.get("/api/health").json() == {"status": "ok"}
     assert c.head("/api/health").status_code == 200          # monitores como UptimeRobot usan HEAD
+
+
+def test_novedad_programada_no_cuenta_hasta_su_fecha_de_inicio(client):
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    r = client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "VACACIONES", "inicio": "2026-10-10", "dias": 5})
+    assert r.status_code == 200
+    antes = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]            # corte 2026-10-01: aún no inicia
+    assert antes["novedad"]["estado"] == "programada" and antes["novedad"]["dias_para_inicio"] == 9
+    assert antes["disponible"] is True and antes["con_novedad"] is False
+    assert client.get("/api/novedades?fecha=2026-10-01&estado=activas").json()["total"] == 6          # BRAVO, DELTA, ECHO, FOXTROT, GOLF, HOTEL: sin la programada ni la vencida
+    assert client.get("/api/novedades?fecha=2026-10-01&estado=programada").json()["total"] == 1
+    assert dash(client)["alertas"]["programadas"]["total"] == 1
+    dia = client.get("/api/personal?fecha=2026-10-10&q=ALFA").json()["items"][0]             # el día que inicia ya excluye
+    assert dia["novedad"]["estado"] == "vigente" and dia["disponible"] is False and dia["con_novedad"] is True
+    fin = client.get("/api/personal?fecha=2026-10-16&q=ALFA").json()["items"][0]            # terminó el 15/10
+    assert fin["novedad"]["estado"] == "vencida" and fin["disponible"] is True

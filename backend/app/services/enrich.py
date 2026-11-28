@@ -36,10 +36,14 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
     tiene = texto is not None
     tipo = efecto = estado = None
     dias_restantes = None
+    dias_para_inicio = None
     if tiene:
         tipo, efecto = reglas.clasificar_novedad(texto)
         if efecto == "ignora":
             estado = None  # no es novedad para el parte: sin alertas de vigencia
+        elif inicio and inicio > hoy:
+            estado = "programada"  # aún no inicia: no excluye ni cuenta como novedad hasta su fecha de inicio
+            dias_para_inicio = (inicio - hoy).days
         elif fin is None:
             estado = "vigente"  # sin fecha de fin: se asume vigente
         else:
@@ -50,7 +54,7 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
                 estado = "por_vencer"
             else:
                 estado = "vigente"
-    vigente = tiene and efecto != "ignora" and not (estado == "vencida" and reglas.vencidas_no_excluyen)
+    vigente = tiene and efecto != "ignora" and estado != "programada" and not (estado == "vencida" and reglas.vencidas_no_excluyen)
     excluida_por_novedad = vigente and efecto == "excluye"
     apt = norm(rec.get(c["aptitud"]))
     excluida_por_aptitud = apt in reglas.aptitud_excluyente if apt else False
@@ -66,7 +70,7 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
         "novedad": {
             "texto": texto, "tipo": tipo, "efecto": efecto, "estado": estado,
             "inicio": inicio.isoformat() if inicio else None, "dias": dias,
-            "fin": fin.isoformat() if fin else None, "dias_restantes": dias_restantes,
+            "fin": fin.isoformat() if fin else None, "dias_restantes": dias_restantes, "dias_para_inicio": dias_para_inicio,
             "vigente": bool(vigente),
         },
         "con_novedad": bool(vigente),

@@ -65,6 +65,7 @@ export default function Dashboard() {
   const al = d.alertas
   const avisos = [
     al.vencidas.total && { t: `${al.vencidas.total} novedades con fecha de fin vencida (ya no excluyen de la disponibilidad)`, q: { estado_novedad: 'vencida' } },
+    al.programadas.total && { t: `${al.programadas.total} novedades programadas: aún no inician y hoy no afectan los partes`, q: { estado_novedad: 'programada' } },
     al.por_vencer.total && { t: `${al.por_vencer.total} novedades próximas a finalizar`, q: { estado_novedad: 'por_vencer' } },
     al.novedad_sin_fecha.total && { t: `${al.novedad_sin_fecha.total} novedades sin fecha: se asumen vigentes`, q: { novedad: 'con' } },
     al.novedad_sin_clasificar.total && { t: `${al.novedad_sin_clasificar.total} novedades sin clasificar (se excluyen por prudencia; configure reglas.yaml)`, q: { novedad_tipo: 'SIN_CLASIFICAR' } },
