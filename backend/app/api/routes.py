@@ -3,7 +3,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..core.config import Settings
 from ..core.security import ROLE_PERMISSIONS, authenticate, create_token, login_bloqueado, login_fallido, login_ok
@@ -83,11 +83,11 @@ def dashboard(hoy: date = Depends(fecha_corte), f: flt.Filtros = Depends(filtros
 
 # ------------------------------------------------------------- personal
 @router.get("/personal", tags=["personal"])
-def personal_list(f: flt.Filtros = Depends(filtros_dep), sort: str | None = None,
+def personal_list(f: flt.Filtros = Depends(filtros_dep), inactivos: str = Query("no", pattern="^(no|solo|todos)$"), sort: str | None = None,
                   order: str = Query("asc", pattern="^(asc|desc)$"),
                   page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=500),
                   hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
-    sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
+    sel = flt.aplicar(ctx.registros(hoy, inactivos=inactivos), f, ctx.reglas)
     return personal.listar(ctx, sel, sort=sort, order=order, page=page, size=size)
 
 
@@ -99,6 +99,36 @@ def personal_facetas(hoy: date = Depends(fecha_corte), ctx: Context = Depends(ge
 @router.get("/personal/{id_}", tags=["personal"])
 def personal_get(id_: str, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     return ctx.obtener(id_, hoy)
+
+
+class AltaIn(BaseModel):
+    datos: dict[str, Any]
+
+
+class BajaIn(BaseModel):
+    motivo: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/personal", tags=["personal"])
+def personal_crear(body: AltaIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
+    """Agrega un funcionario al Excel (acción explícita; no cambia las columnas)."""
+    return personal.crear(ctx, body.datos, user["username"], hoy)
+
+
+@router.post("/personal/{id_}/desactivar", tags=["personal"])
+def personal_desactivar(id_: str, body: BajaIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
+    return personal.desactivar(ctx, id_, body.motivo, user["username"], hoy)
+
+
+@router.post("/personal/{id_}/reactivar", tags=["personal"])
+def personal_reactivar(id_: str, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
+    return personal.reactivar(ctx, id_, user["username"], hoy)
+
+
+@router.delete("/personal/{id_}", tags=["personal"])
+def personal_eliminar(id_: str, version: str | None = None, ctx: Context = Depends(get_ctx), user=Depends(require_permission("eliminar_personal"))):
+    """Elimina definitivamente la fila del Excel. Solo administradores."""
+    return personal.eliminar(ctx, id_, version, user["username"])
 
 
 class EditIn(BaseModel):
@@ -213,8 +243,22 @@ class CambioRegla(BaseModel):
     restaurar: bool = False
 
 
+class CambioTipo(BaseModel):
+    tipo: str = Field(min_length=1, max_length=60)
+    efecto: str | None = None          # excluye | no_excluye | ignora | segun_texto (quita el efecto fijo del tipo)
+    aparte: bool | None = None         # mostrar este tipo como parte aparte en las formaciones
+    restaurar: bool = False
+
+
 class CambiosIn(BaseModel):
-    cambios: list[CambioRegla] = Field(min_length=1, max_length=200)
+    cambios: list[CambioRegla] = Field(default_factory=list, max_length=200)
+    tipos: list[CambioTipo] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _algo(self):
+        if not self.cambios and not self.tipos:
+            raise ValueError("Indique al menos un cambio")
+        return self
 
 
 @router.get("/reglas/novedades", tags=["reglas"])
@@ -224,12 +268,12 @@ def reglas_catalogo(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get
 
 @router.post("/reglas/novedades/simular", tags=["reglas"])
 def reglas_simular(body: CambiosIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
-    return rn.simular(ctx, [c.model_dump() for c in body.cambios], hoy)
+    return rn.simular(ctx, [c.model_dump() for c in body.cambios], hoy, [t.model_dump() for t in body.tipos])
 
 
 @router.put("/reglas/novedades", tags=["reglas"])
 def reglas_aplicar(body: CambiosIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
-    return rn.aplicar(ctx, [c.model_dump() for c in body.cambios], user["username"])
+    return rn.aplicar(ctx, [c.model_dump() for c in body.cambios], user["username"], [t.model_dump() for t in body.tipos])
 
 
 @router.get("/reglas/verificacion", tags=["reglas"])

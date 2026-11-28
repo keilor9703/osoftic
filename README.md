@@ -41,3 +41,9 @@ Variables: `OSOFTIC_EXCEL_PATH`, `OSOFTIC_DATA_DIR`, `OSOFTIC_JWT_SECRET`, `OSOF
 ## Reglas de novedades y formaciones
 - **Reglas de novedades** (menú *Reglas de novedades*): cada texto de la columna NOVEDAD tiene un efecto —*excluye de la fuerza disponible*, *novedad pero sigue disponible* o *no cuenta como novedad*—. Se cambia desde la app, con **simulador de impacto** antes de aplicar y panel de **verificación del parte**. Los ajustes quedan en `data/reglas_novedades.json` y en auditoría; el Excel no se toca.
 - **Formaciones** (menú *Formaciones*): pase de lista en vivo. Se define quién debe llegar (turno, grupo, categoría, grado…, evaluando las novedades en la fecha de la actividad), se marca con un toque quién llegó y el sistema muestra el parte esperado, el presente y el que falta. Quien tiene novedad aparece aparte y también se puede marcar si llega; cualquier otra persona se puede agregar. Se guardan en `data/formaciones.db` y se exportan a Excel.
+
+## Gestión del personal
+Desde *Personal*: **Agregar funcionario** (fila nueva al final del Excel con el formato de la anterior; las columnas no cambian), **Desactivar / Reactivar** (lo excluye de partes, listados y formaciones sin tocar el Excel; reversible; se guarda en `personal_inactivos.json`) y **Eliminar** (borra la fila del Excel y renumera; solo `admin`, con confirmación por cédula, respaldo previo y detalle en auditoría).
+
+## Formaciones: partes por tipo y parte aparte
+Cada formación muestra el parte (cinco cifras) de **cada tipo de novedad** —pulsándolo se ve quiénes lo componen—, el parte de **quienes llegaron sin estar previstos** y, en un parte separado, los tipos marcados como **«parte aparte»** (por defecto, comisión): no se mezclan con las novedades, no se esperan ni cuentan como faltantes, y si llegan se marcan. En *Reglas de novedades → Por tipo* se configura, para cada tipo, si excluye de los disponibles y si va en parte aparte.

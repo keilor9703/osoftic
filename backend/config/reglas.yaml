@@ -16,6 +16,7 @@ excel:
     novedad: "NOVEDAD"
     novedad_inicio: "INICIO NOVEDAD"
     novedad_dias: "DIAS NOVEDAD"
+    numero: "No."
     novedad_fin: "PRESENTACIÓN"     # = INICIO + DIAS (verificado en el archivo)
   columnas_fecha: ["NACIMIENTO", "INICIO NOVEDAD", "PRESENTACIÓN"]
   columnas_no_editables: ["No."]
@@ -56,7 +57,7 @@ novedades:
     - { id: VACACIONES,    nombre: Vacaciones,    color: "#2e7d9a" }
     - { id: PERMISO,       nombre: Permiso,       color: "#c98a1b" }
     - { id: INCAPACIDAD,   nombre: Incapacidad,   color: "#b5483d" }
-    - { id: COMISION,      nombre: Comisión,      color: "#6b5ca5" }
+    - { id: COMISION,      nombre: Comisión,      color: "#6b5ca5", aparte: true }   # aparte: en las formaciones se muestra como un parte separado
     - { id: CAPACITACION,  nombre: Capacitación,  color: "#3f8f6b" }
     - { id: DESCANSO,      nombre: Descanso,      color: "#7a8794" }
     - { id: ADMINISTRATIVA, nombre: Administrativa (sigue en servicio), color: "#5b7a99" }

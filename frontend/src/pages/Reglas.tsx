@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Paper, Select, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material'
+import { Alert, Switch, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Paper, Select, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material'
 import CheckCircleIcon from '@mui/icons-material/CheckCircleOutline'
 import WarningAmberIcon from '@mui/icons-material/WarningAmberRounded'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
@@ -13,7 +13,8 @@ import { ErrorBox, Panel } from '../components/ui'
 import { C } from '../theme'
 
 interface Fila { clave: string; texto: string; personas: number; vigentes: number; tipo: string; efecto: string; origen: 'personalizada' | 'regla' | 'defecto'; patron: string | null }
-interface Cat { novedades: Fila[]; efectos: { id: string; nombre: string }[]; tipos: { id: string; nombre: string }[] }
+interface TipoCfg { id: string; nombre: string; color: string | null; personas: number; efecto: string | null; aparte: boolean; textos: number }
+interface Cat { por_tipo: TipoCfg[]; novedades: Fila[]; efectos: { id: string; nombre: string }[]; tipos: { id: string; nombre: string }[] }
 interface Check { id: string; ok: boolean; nivel: 'ok' | 'aviso' | 'error' | 'info'; titulo: string; detalle: string }
 interface Sim { antes: { disponible: Parte; novedades: Parte }; despues: { disponible: Parte; novedades: Parte }; total_afectados: number; afectados: { id: string; nombre: string; grado: string; novedad: string; antes: { disponible: boolean; con_novedad: boolean }; despues: { disponible: boolean; con_novedad: boolean } }[] }
 type Edit = { efecto: string; tipo: string; restaurar?: boolean }
@@ -28,6 +29,7 @@ export default function Reglas() {
   const [edits, setEdits] = useState<Record<string, Edit>>({})
   const [nuevas, setNuevas] = useState<Fila[]>([])
   const [sim, setSim] = useState<Sim | null>(null)
+  const [tipoEdits, setTipoEdits] = useState<Record<string, { efecto?: string; aparte?: boolean }>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(''); const [ok, setOk] = useState('')
   const [nt, setNt] = useState(''); const [ne, setNe] = useState('excluye')
@@ -48,7 +50,16 @@ export default function Reglas() {
     if (nuevo.efecto === f.efecto && nuevo.tipo === f.tipo && !nuevas.includes(f)) delete n[f.clave]; else n[f.clave] = nuevo
     return n
   })
-  const body = () => ({ cambios: cambios.map((c) => ({ texto: c.texto, efecto: c.restaurar ? undefined : c.efecto, tipo: c.restaurar ? undefined : c.tipo, restaurar: !!c.restaurar })) })
+  const setTipo = (t: TipoCfg, patch: { efecto?: string; aparte?: boolean }) => setTipoEdits((e) => {
+    const n = { ...(e[t.id] ?? {}), ...patch }
+    if (n.efecto !== undefined && n.efecto === (t.efecto ?? 'segun_texto')) delete n.efecto
+    if (n.aparte !== undefined && n.aparte === t.aparte) delete n.aparte
+    const r = { ...e }
+    if (Object.keys(n).length) r[t.id] = n; else delete r[t.id]
+    return r
+  })
+  const nTipos = Object.keys(tipoEdits).length
+  const body = () => ({ tipos: Object.entries(tipoEdits).map(([tipo, v]) => ({ tipo, ...v })), cambios: cambios.map((c) => ({ texto: c.texto, efecto: c.restaurar ? undefined : c.efecto, tipo: c.restaurar ? undefined : c.tipo, restaurar: !!c.restaurar })) })
 
   const simular = async () => {
     setBusy(true); setErr('')
@@ -59,7 +70,7 @@ export default function Reglas() {
     try {
       await api.put('/reglas/novedades', body())
       setOk(`Reglas guardadas. Los partes y el panel ya usan la nueva clasificación.`)
-      setSim(null); setEdits({}); setNuevas([]); cargar()
+      setSim(null); setEdits({}); setNuevas([]); setTipoEdits({}); cargar()
     } catch (e) { setErr(errMsg(e)) } finally { setBusy(false) }
   }
   const restaurar = (f: Fila) => setEdits((e) => ({ ...e, [f.clave]: { efecto: f.efecto, tipo: f.tipo, restaurar: true } }))
@@ -99,8 +110,38 @@ export default function Reglas() {
         </Box>
       </Panel>
 
+      <Panel title="Por tipo de novedad: qué efecto tiene y si va en un parte aparte"
+        action={cambios.length + nTipos > 0 && <Button size="small" variant="contained" disabled={busy} onClick={simular}>Simular impacto ({cambios.length + nTipos})</Button>}>
+        <Typography color="text.secondary" sx={{ fontSize: 13, mb: 1.2 }}>
+          El efecto de un tipo se aplica a <b>todas</b> las novedades de ese tipo (un ajuste puesto sobre un texto concreto, más abajo, tiene prioridad).
+          Con <b>parte aparte</b>, en las formaciones esas personas no se mezclan con las novedades: salen en su propio parte (p. ej. comisión), no se esperan ni cuentan como faltantes.
+        </Typography>
+        <TableContainer>
+          <Table size="small">
+            <TableHead><TableRow><TableCell>Tipo</TableCell><TableCell align="right">Personas con novedad vigente</TableCell><TableCell>Efecto del tipo</TableCell><TableCell align="center">Parte aparte en formaciones</TableCell></TableRow></TableHead>
+            <TableBody>
+              {cat.por_tipo.map((t) => {
+                const ed = tipoEdits[t.id] ?? {}; const ef = ed.efecto ?? (t.efecto ?? 'segun_texto'); const ap = ed.aparte ?? t.aparte
+                return (
+                  <TableRow key={t.id} hover sx={Object.keys(ed).length ? { bgcolor: 'action.selected' } : undefined}>
+                    <TableCell sx={{ fontWeight: 600 }}><Box component="span" sx={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', bgcolor: t.color ?? 'text.disabled', mr: 1 }} />{t.nombre}</TableCell>
+                    <TableCell align="right">{t.personas}</TableCell>
+                    <TableCell>
+                      <Select size="small" value={ef} onChange={(e) => setTipo(t, { efecto: e.target.value })} sx={{ minWidth: 260, color: EFECTO_COLOR[ef] ?? 'text.secondary', fontWeight: 600 }}>
+                        <MenuItem value="segun_texto">Según cada novedad</MenuItem>
+                        {cat.efectos.map((x) => <MenuItem key={x.id} value={x.id} sx={{ color: EFECTO_COLOR[x.id], fontWeight: 600 }}>{x.nombre}</MenuItem>)}
+                      </Select>
+                    </TableCell>
+                    <TableCell align="center"><Switch checked={ap} onChange={(e) => setTipo(t, { aparte: e.target.checked })} color="secondary" /></TableCell>
+                  </TableRow>)
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Panel>
+
       <Panel title="Novedades del Excel y su efecto"
-        action={cambios.length > 0 && <><Button size="small" onClick={() => { setEdits({}); setNuevas([]) }}>Descartar</Button><Button size="small" variant="contained" disabled={busy} onClick={simular}>Simular impacto ({cambios.length})</Button></>}>
+        action={cambios.length + nTipos > 0 && <><Button size="small" onClick={() => { setEdits({}); setNuevas([]); setTipoEdits({}) }}>Descartar</Button><Button size="small" variant="contained" disabled={busy} onClick={simular}>Simular impacto ({cambios.length + nTipos})</Button></>}>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
           <TextField size="small" label="Agregar una novedad que aún no está en el Excel" value={nt} onChange={(e) => setNt(e.target.value)} sx={{ minWidth: 320 }} />
           <Select size="small" value={ne} onChange={(e) => setNe(e.target.value)} sx={{ minWidth: 250 }}>

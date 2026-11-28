@@ -39,6 +39,10 @@ class Settings:
         return self.formaciones_db or self.audit_db.parent / "formaciones.db"
 
     @property
+    def inactivos_file(self) -> Path:
+        return self.excel_path.parent / "personal_inactivos.json"
+
+    @property
     def meta_file(self) -> Path:
         return self.excel_path.with_suffix(".meta.json")
 

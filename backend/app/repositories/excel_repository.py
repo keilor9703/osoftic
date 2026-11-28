@@ -184,6 +184,89 @@ class ExcelRepository:
             self._cache = None
             return diffs
 
+    # ----------------------------------------------------------- filas completas
+    def _guardar_con_verificacion(self, wb, snap, sheets_before, plan, delta_filas, esperado=None):
+        tmp = self.path.with_name(f".{self.path.stem}.tmp{self.path.suffix}")
+        wb.save(tmp)
+        wb.close()
+        try:
+            self._verify(tmp, snap, sheets_before, plan, delta_filas, esperado)
+            try:
+                os.replace(tmp, self.path)
+            except PermissionError:
+                raise IntegrityError("No se pudo guardar: el archivo Excel está abierto en otro programa. Ciérrelo e intente de nuevo.")
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def append_row(self, values: dict, validator=None) -> int:
+        """Agrega un registro al final del bloque de datos, con el formato de la fila anterior. No altera columnas."""
+        from copy import copy
+        with self._file_lock():
+            self._cache = None
+            snap = self.snapshot()
+            cols = set(snap["columns"])
+            for c in values:
+                if c not in cols:
+                    raise ValidationFailed(f"La columna '{c}' no existe en el Excel")
+            vals = {c: self.coerce(c, v) for c, v in values.items()}
+            vals = {c: v for c, v in vals.items() if v is not None}
+            last = max(r for r, _ in snap["rows"])
+            nueva = last + 1
+            if validator:
+                after = {r: dict(rec) for r, rec in snap["rows"]}
+                after[nueva] = {c: vals.get(c) for c in snap["columns"]}
+                validator(after)
+            self._backup()
+            wb = openpyxl.load_workbook(self.path)
+            ws = wb[self.hoja]
+            _, idx, _ = self._parse(wb)
+            sheets_before = [(s.title, s.sheet_state) for s in wb.worksheets]
+            for nombre, ci in idx.items():
+                src, dst = ws.cell(last, ci), ws.cell(nueva, ci)
+                if src.has_style:
+                    dst._style = copy(src._style)
+                dst.value = vals.get(nombre)
+                if isinstance(dst.value, datetime) and dst.number_format == "General":
+                    dst.number_format = self._date_format(ws, ci, snap["header_row"])
+            plan = [(nueva, c, v) for c, v in vals.items()]
+            self._guardar_con_verificacion(wb, snap, sheets_before, plan, +1)
+            self._cache = None
+            return nueva
+
+    def delete_row(self, row: int, version: str | None, numerar: str | None = None) -> dict:
+        """Elimina un registro: los siguientes suben una fila (solo valores; el formato y rangos no cambian)."""
+        with self._file_lock():
+            self._cache = None
+            snap = self.snapshot()
+            by_row = {r: rec for r, rec in snap["rows"]}
+            if row not in by_row:
+                raise NotFound(f"La fila {row} ya no existe en el Excel")
+            if version and version != self.row_version(by_row[row]):
+                raise Conflict("El registro fue modificado por otro usuario o en el Excel. Recargue e intente de nuevo.", row=row)
+            eliminado = dict(by_row[row])
+            self._backup()
+            wb = openpyxl.load_workbook(self.path)
+            ws = wb[self.hoja]
+            _, idx, _ = self._parse(wb)
+            sheets_before = [(s.title, s.sheet_state) for s in wb.worksheets]
+            last = max(by_row)
+            for r in range(row, last):
+                for nombre, ci in idx.items():
+                    v = ws.cell(r + 1, ci).value
+                    if nombre == numerar and isinstance(v, (int, float)) and not isinstance(v, bool):
+                        v = int(v) - 1                      # la numeración sigue continua
+                    ws.cell(r, ci).value = v
+            for ci in idx.values():
+                ws.cell(last, ci).value = None
+            resto = [{k: v for k, v in rec.items() if k != numerar} for r, rec in snap["rows"] if r != row]
+
+            def esperado(rows_after):
+                got = [{k: v for k, v in rec.items() if k != numerar} for _, rec in rows_after]
+                return [{k: clean(v) for k, v in d.items()} for d in got] == [{k: clean(v) for k, v in d.items()} for d in resto]
+            self._guardar_con_verificacion(wb, snap, sheets_before, [], -1, esperado)
+            self._cache = None
+            return eliminado
+
     def _backup(self):
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         shutil.copy2(self.path, self.backup_dir / f"{self.path.stem}_{stamp}{self.path.suffix}")
@@ -221,7 +304,7 @@ class ExcelRepository:
                 return c.number_format
         return "yyyy-mm-dd"
 
-    def _verify(self, tmp, snap, sheets_before, plan):
+    def _verify(self, tmp, snap, sheets_before, plan, delta_filas=0, esperado=None):
         """Integridad: mismas hojas/estado, mismos encabezados, mismo nº de filas y valores esperados."""
         wb = openpyxl.load_workbook(tmp, data_only=True)
         try:
@@ -230,8 +313,10 @@ class ExcelRepository:
             header_row, cols, rows = self._parse(wb)
             if list(cols) != snap["columns"] or header_row != snap["header_row"]:
                 raise IntegrityError("Los encabezados cambiaron; se canceló la escritura")
-            if len(rows) != len(snap["rows"]):
-                raise IntegrityError("El número de registros cambió; se canceló la escritura")
+            if len(rows) != len(snap["rows"]) + delta_filas:
+                raise IntegrityError("El número de registros no es el esperado; se canceló la escritura")
+            if esperado is not None and esperado(rows) is False:
+                raise IntegrityError("Los datos no coinciden con lo esperado tras la operación; se canceló la escritura")
             got = {r: rec for r, rec in rows}
             for row, col, nuevo in plan:
                 if clean(got[row][col]) != nuevo:

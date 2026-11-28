@@ -1,4 +1,7 @@
-"""Reglas de novedades editables desde la app: catálogo, simulador de impacto, aplicación y verificación del parte."""
+"""Reglas de novedades editables desde la app: catálogo, simulador de impacto, aplicación y verificación del parte.
+
+Precedencia al clasificar un texto de novedad:  ajuste por TEXTO  >  ajuste por TIPO  >  regla general (reglas.yaml)
+"""
 import dataclasses
 from collections import Counter
 
@@ -12,6 +15,7 @@ ETIQUETA = {"excluye": "Excluye de la fuerza disponible", "no_excluye": "Novedad
 
 
 def catalogo(ctx: Context, hoy) -> dict:
+    R = ctx.reglas
     regs = [r for r in ctx.registros(hoy) if r["novedad"]["texto"]]
     grupos: dict[str, dict] = {}
     for r in regs:
@@ -20,19 +24,27 @@ def catalogo(ctx: Context, hoy) -> dict:
         g["textos"][r["novedad"]["texto"]] += 1
         g["personas"] += 1
         g["vigentes"] += int(r["novedad"]["vigente"])
-    for k, o in ctx.reglas.overrides.items():           # excepciones propias sin personas hoy
+    for k, o in R.overrides.items():           # ajustes propios sin personas hoy
         grupos.setdefault(k, {"textos": Counter({o["texto"]: 0}), "personas": 0, "vigentes": 0})
     filas = []
     for k, g in grupos.items():
         texto = g["textos"].most_common(1)[0][0]
-        filas.append({"clave": k, "texto": texto, "personas": g["personas"], "vigentes": g["vigentes"], **ctx.reglas.explicar(texto)})
+        filas.append({"clave": k, "texto": texto, "personas": g["personas"], "vigentes": g["vigentes"], **R.explicar(texto)})
     filas.sort(key=lambda f: (-f["personas"], f["texto"]))
-    return {"novedades": filas, "efectos": [{"id": e, "nombre": ETIQUETA[e]} for e in EFECTOS],
-            "tipos": [{"id": t["id"], "nombre": t["nombre"]} for t in ctx.reglas.tipos.values()]}
+    por_tipo = []
+    for t in R.tipos.values():
+        vig = sum(1 for r in regs if r["novedad"]["tipo"] == t["id"] and r["novedad"]["vigente"])
+        por_tipo.append({"id": t["id"], "nombre": t["nombre"], "color": t.get("color"), "personas": vig,
+                         "efecto": R.tipos_cfg.get(t["id"], {}).get("efecto"), "aparte": R.es_aparte(t["id"]),
+                         "textos": sum(1 for f in filas if f["tipo"] == t["id"])})
+    return {"novedades": filas, "por_tipo": por_tipo,
+            "efectos": [{"id": e, "nombre": ETIQUETA[e]} for e in EFECTOS],
+            "tipos": [{"id": t["id"], "nombre": t["nombre"]} for t in R.tipos.values()]}
 
 
-def _con_cambios(ctx: Context, cambios: list[dict]):
-    ov = dict(ctx.reglas.overrides)
+def _con_cambios(ctx: Context, cambios: list[dict], tipos: list[dict]):
+    R = ctx.reglas
+    ov, tcfg = dict(R.overrides), {k: dict(v) for k, v in R.tipos_cfg.items()}
     for c in cambios:
         texto = (c.get("texto") or "").strip()
         if not texto:
@@ -43,16 +55,35 @@ def _con_cambios(ctx: Context, cambios: list[dict]):
             continue
         if c.get("efecto") not in EFECTOS:
             raise ValidationFailed(f"Efecto inválido para «{texto}»")
-        tipo = c.get("tipo") or ctx.reglas.explicar(texto)["tipo"]
-        if tipo not in ctx.reglas.tipos:
+        tipo = c.get("tipo") or R.explicar(texto)["tipo"]
+        if tipo not in R.tipos:
             raise ValidationFailed(f"Tipo de novedad inválido: {tipo}")
         ov[k] = {"texto": texto, "tipo": tipo, "efecto": c["efecto"]}
-    return ov, dataclasses.replace(ctx.reglas, overrides=ov)
+    for t in tipos:
+        tid = t.get("tipo")
+        if tid not in R.tipos:
+            raise ValidationFailed(f"Tipo de novedad inválido: {tid}")
+        if t.get("restaurar"):
+            tcfg.pop(tid, None)
+            continue
+        cfg = tcfg.setdefault(tid, {})
+        if t.get("efecto") is not None:
+            if t["efecto"] == "segun_texto":        # quita el efecto fijo: cada novedad vuelve a su propia regla
+                cfg.pop("efecto", None)
+            elif t["efecto"] in EFECTOS:
+                cfg["efecto"] = t["efecto"]
+            else:
+                raise ValidationFailed(f"Efecto inválido para el tipo {tid}")
+        if t.get("aparte") is not None:
+            cfg["aparte"] = bool(t["aparte"])
+        if not cfg:
+            tcfg.pop(tid, None)
+    return ov, tcfg, dataclasses.replace(R, overrides=ov, tipos_cfg=tcfg)
 
 
-def simular(ctx: Context, cambios: list[dict], hoy) -> dict:
+def simular(ctx: Context, cambios: list[dict], hoy, tipos: list[dict] | None = None) -> dict:
     """Muestra cómo cambiarían los partes SIN guardar nada."""
-    _, alt = _con_cambios(ctx, cambios)
+    _, _, alt = _con_cambios(ctx, cambios, tipos or [])
     antes, despues = ctx.registros(hoy), ctx.registros(hoy, reglas=alt)
     a = {r["id"]: r for r in antes}
     afectados = []
@@ -67,17 +98,24 @@ def simular(ctx: Context, cambios: list[dict], hoy) -> dict:
             "total_afectados": len(afectados), "afectados": afectados[:200]}
 
 
-def aplicar(ctx: Context, cambios: list[dict], usuario: str) -> dict:
-    ov, alt = _con_cambios(ctx, cambios)
-    previos = {c["texto"]: ctx.reglas.explicar(c["texto"]) for c in cambios}
-    ctx.guardar_overrides(ov)
+def aplicar(ctx: Context, cambios: list[dict], usuario: str, tipos: list[dict] | None = None) -> dict:
+    tipos = tipos or []
+    ov, tcfg, _ = _con_cambios(ctx, cambios, tipos)
+    R = ctx.reglas
+    previos = {c["texto"]: R.explicar(c["texto"]) for c in cambios}
+    previos_tipo = {t["tipo"]: dict(R.tipos_cfg.get(t["tipo"], {})) for t in tipos}
+    ctx.guardar_editables(ov, tcfg)
     diffs = []
     for c in cambios:
-        nuevo = ctx.reglas.explicar(c["texto"])
-        ant = previos[c["texto"]]
+        nuevo, ant = R.explicar(c["texto"]), previos[c["texto"]]
         if (ant["efecto"], ant["tipo"]) != (nuevo["efecto"], nuevo["tipo"]):
             diffs.append({"campo": f"REGLA NOVEDAD · {c['texto']}", "anterior": f"{ant['tipo']} / {ant['efecto']}",
                           "nuevo": ("restaurada a la regla general: " if c.get("restaurar") else "") + f"{nuevo['tipo']} / {nuevo['efecto']}"})
+    for t in tipos:
+        ahora = dict(R.tipos_cfg.get(t["tipo"], {}))
+        if ahora != previos_tipo[t["tipo"]]:
+            fmt = lambda d: f"efecto={d.get('efecto', 'según cada novedad')}, parte aparte={d.get('aparte', 'por defecto')}"
+            diffs.append({"campo": f"REGLA TIPO · {t['tipo']}", "anterior": fmt(previos_tipo[t["tipo"]]), "nuevo": fmt(ahora)})
     if diffs:
         ctx.audit.registrar(usuario, "regla_modificada", "", "", diffs)
     return {"cambios": len(diffs)}

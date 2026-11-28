@@ -23,9 +23,11 @@ def repo(ctx: Context) -> FormacionRepository:
 def _persona(ctx: Context, r: dict, origen: str) -> dict:
     c = ctx.reglas.columnas
     d = r["datos"]
+    n = r["novedad"]
+    vig = n["vigente"]      # solo cuenta la novedad que rige en la fecha de la formación (no programadas, vencidas ni ignoradas)
     return {"funcionario_id": r["id"], "nombre": d.get(c["nombre"]), "grado": d.get(c["grado"]), "categoria": r["categoria"],
-            "grupo": d.get(c["grupo"]), "turno": d.get(c["turno"]), "novedad": r["novedad"]["texto"],
-            "tipo_novedad": r["novedad"]["tipo"], "rango": r["rango"], "fila": r["_row"], "origen": origen}
+            "grupo": d.get(c["grupo"]), "turno": d.get(c["turno"]), "novedad": n["texto"] if vig else None,
+            "tipo_novedad": n["tipo"] if vig else None, "rango": r["rango"], "fila": r["_row"], "origen": origen}
 
 
 def _fecha(v) -> date:
@@ -58,6 +60,7 @@ def _info(ctx, fid):
 def _personas_vivas(ctx: Context, f: dict, marcas: dict, ads: set) -> list[dict]:
     """Lista CALCULADA con el personal y las novedades de este momento, evaluados en la fecha de la formación.
 
+    - cumple el criterio y tiene una novedad de un tipo "parte aparte" (p. ej. comisión) -> aparte (su propio parte)
     - cumple el criterio y está disponible          -> esperado
     - cumple el criterio y una novedad lo excluye   -> con_novedad (no se espera; si llega se marca)
     - agregado a mano o ya marcado presente, aunque ya no cumpla el criterio -> adicional
@@ -69,7 +72,12 @@ def _personas_vivas(ctx: Context, f: dict, marcas: dict, ads: set) -> list[dict]
     en_criterio = flt.aplicar(todos, flt.Filtros(valores=vals), ctx.reglas)
     out, vistos = [], set()
     for r in en_criterio:
-        out.append(_persona(ctx, r, "esperado" if r["disponible"] else "con_novedad")); vistos.add(r["id"])
+        n = r["novedad"]
+        if n["vigente"] and ctx.reglas.es_aparte(n["tipo"]):
+            origen = "aparte"
+        else:
+            origen = "esperado" if r["disponible"] else "con_novedad"
+        out.append(_persona(ctx, r, origen)); vistos.add(r["id"])
     extra = set(ads) | {i for i, m in marcas.items() if m["presente"]}
     for i in extra - vistos:
         if i in por_id:
@@ -82,22 +90,43 @@ def _personas_vivas(ctx: Context, f: dict, marcas: dict, ads: set) -> list[dict]
     return out
 
 
+def _por_tipo(ctx: Context, ps: list[dict]) -> list[dict]:
+    R = ctx.reglas
+    grupos: dict[str, list[dict]] = {}
+    for p in ps:
+        if p.get("tipo_novedad"):
+            grupos.setdefault(p["tipo_novedad"], []).append(p)
+    out = []
+    for tipo, lst in grupos.items():
+        t = R.tipos.get(tipo, {})
+        out.append({"tipo": tipo, "nombre": t.get("nombre", tipo), "color": t.get("color"), "aparte": R.es_aparte(tipo),
+                    "total": len(lst), "presentes": sum(1 for p in lst if p["presente"]),
+                    "parte": partes.contar([{"categoria": p["categoria"]} for p in lst], R)})
+    return sorted(out, key=lambda x: (-x["total"], x["nombre"]))
+
+
 def _armar(ctx: Context, f: dict, ps: list[dict], congelada: bool) -> dict:
     R = ctx.reglas
     esp = [p for p in ps if p["origen"] == "esperado"]
     cn = [p for p in ps if p["origen"] == "con_novedad"]
+    ap = [p for p in ps if p["origen"] == "aparte"]
     ad = [p for p in ps if p["origen"] == "adicional"]
     pres = [p for p in ps if p["presente"]]
     falta = [p for p in esp if not p["presente"]]
     cnt = lambda lst: partes.contar([{"categoria": p["categoria"]} for p in lst], R)
     f = {k: v for k, v in f.items() if k != "snapshot"}
     f["filtros"] = json.loads(f["filtros"] or "{}") if isinstance(f["filtros"], str) else f["filtros"]
+    tipos = _por_tipo(ctx, ps)
     return {
         "formacion": f, "congelada": congelada,
         "resumen": {"esperados": len(esp), "presentes_esperados": sum(p["presente"] for p in esp), "faltan": len(falta),
                     "con_novedad": len(cn), "presentes_con_novedad": sum(p["presente"] for p in cn),
+                    "aparte": len(ap), "presentes_aparte": sum(p["presente"] for p in ap),
                     "adicionales": len(ad), "presentes_total": len(pres)},
-        "partes": {"esperado": cnt(esp), "presente": cnt(pres), "falta": cnt(falta)},
+        "partes": {"esperado": cnt(esp), "presente": cnt(pres), "falta": cnt(falta), "adicionales": cnt(ad)},
+        # parte de cada tipo de novedad (p. ej. VACACIONES 2-4-5-6-7); las de "parte aparte" (comisión) van en su propia lista
+        "novedades_por_tipo": [t for t in tipos if not t["aparte"]],
+        "partes_aparte": [t for t in tipos if t["aparte"]],
         "personas": ps,
     }
 

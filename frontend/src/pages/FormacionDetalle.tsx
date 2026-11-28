@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Alert, Autocomplete, Box, Button, Chip, IconButton, InputAdornment, Tooltip, LinearProgress, Paper, Tab, Tabs, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, IconButton, InputAdornment, Tooltip, LinearProgress, Paper, Tab, Tabs, TextField, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import SearchIcon from '@mui/icons-material/Search'
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
@@ -11,16 +11,20 @@ import { useAuth } from '../auth'
 import type { Funcionario, Parte } from '../types'
 import ParteDisplay from '../components/ParteDisplay'
 import NovedadDialog from '../components/NovedadDialog'
+import AgregarPersonaDialog from '../components/AgregarPersonaDialog'
+import PersonAddIcon from '@mui/icons-material/PersonAddAlt1Outlined'
 import EventNoteIcon from '@mui/icons-material/EventNoteOutlined'
 import { ErrorBox } from '../components/ui'
 import { C } from '../theme'
 
-interface Persona { funcionario_id: string; nombre: string; grado: string; grupo: string | null; turno: string | null; novedad: string | null; origen: 'esperado' | 'con_novedad' | 'adicional'; presente: boolean; hora: string | null; marcado_por: string | null }
+interface Persona { funcionario_id: string; nombre: string; grado: string; grupo: string | null; turno: string | null; novedad: string | null; tipo_novedad: string | null; categoria: string | null; origen: 'esperado' | 'con_novedad' | 'adicional' | 'aparte'; presente: boolean; hora: string | null; marcado_por: string | null }
+interface TipoParte { tipo: string; nombre: string; color: string | null; aparte: boolean; total: number; presentes: number; parte: Parte }
 interface Det {
   congelada: boolean
   formacion: { id: number; nombre: string; fecha: string; estado: string; descripcion: string | null; filtros: Record<string, string[]> }
-  resumen: { esperados: number; presentes_esperados: number; faltan: number; con_novedad: number; presentes_con_novedad: number; adicionales: number; presentes_total: number }
-  partes: { esperado: Parte; presente: Parte; falta: Parte }; personas: Persona[]
+  resumen: { esperados: number; presentes_esperados: number; faltan: number; con_novedad: number; presentes_con_novedad: number; aparte: number; presentes_aparte: number; adicionales: number; presentes_total: number }
+  partes: { esperado: Parte; presente: Parte; falta: Parte; adicionales: Parte }
+  novedades_por_tipo: TipoParte[]; partes_aparte: TipoParte[]; personas: Persona[]
 }
 const hora = (s: string | null) => (s ? new Date(s).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : '')
 
@@ -32,7 +36,8 @@ export default function FormacionDetalle() {
   const [d, setD] = useState<Det | null>(null)
   const [tab, setTab] = useState('faltan'); const [q, setQ] = useState('')
   const [err, setErr] = useState('')
-  const [opts, setOpts] = useState<Funcionario[]>([])
+  const [agregar, setAgregar] = useState(false)
+  const [tipoSel, setTipoSel] = useState('')       // al pulsar un parte por tipo, se listan quiénes lo componen
   const ocupado = useRef(false)
   const [nov, setNov] = useState<Funcionario | null>(null)
   const [usados, setUsados] = useState<string[]>([])
@@ -59,10 +64,13 @@ export default function FormacionDetalle() {
     if (!d) return []
     const t = q.trim().toUpperCase()
     return d.personas.filter((p) => {
-      const okTab = tab === 'faltan' ? p.origen === 'esperado' && !p.presente : tab === 'presentes' ? p.presente : tab === 'novedad' ? p.origen === 'con_novedad' && !p.presente : true
+      const okTab = tipoSel ? p.tipo_novedad === tipoSel
+        : tab === 'faltan' ? p.origen === 'esperado' && !p.presente : tab === 'presentes' ? p.presente
+        : tab === 'novedad' ? p.origen === 'con_novedad' && !p.presente : tab === 'aparte' ? p.origen === 'aparte'
+        : tab === 'adicionales' ? p.origen === 'adicional' : true
       return okTab && (!t || p.nombre?.toUpperCase().includes(t) || p.funcionario_id.includes(t) || p.grado?.toUpperCase() === t)
     })
-  }, [d, tab, q])
+  }, [d, tab, q, tipoSel])
 
   if (!d) return <ErrorBox msg={err || ''} />
   const { formacion: f, resumen: r } = d
@@ -97,8 +105,8 @@ export default function FormacionDetalle() {
           <Typography sx={{ opacity: 0.8 }}>{r.presentes_esperados} de {r.esperados} esperados ya están · {r.presentes_total} presentes en total</Typography>
         </Box>
         <LinearProgress variant="determinate" value={pct} sx={{ height: 10, borderRadius: 5, bgcolor: 'rgba(255,255,255,.18)', '& .MuiLinearProgress-bar': { bgcolor: pct === 100 ? '#4cc29a' : '#d9b43a', borderRadius: 5 } }} />
-        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, auto)' }, justifyContent: 'start', mt: 2.5 }}>
-          {([['PARTE ESPERADO', d.partes.esperado], ['PARTE PRESENTE', d.partes.presente], ['PARTE QUE FALTA', d.partes.falta]] as [string, Parte][]).map(([t, x]) => (
+        <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, auto)', xl: 'repeat(4, auto)' }, justifyContent: 'start', mt: 2.5 }}>
+          {([['PARTE ESPERADO', d.partes.esperado], ['PARTE PRESENTE', d.partes.presente], ['PARTE QUE FALTA', d.partes.falta], ['LLEGARON SIN ESTAR PREVISTOS', d.partes.adicionales]] as [string, Parte][]).map(([t, x]) => (
             <Box key={t}><Typography sx={{ fontSize: 11.5, letterSpacing: 1.5, opacity: 0.7, fontWeight: 600, mb: 0.6 }}>{t} · {x.total}</Typography><ParteDisplay onDark parte={x} size="md" /></Box>
           ))}
         </Box>
@@ -108,19 +116,37 @@ export default function FormacionDetalle() {
       <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
         <TextField size="small" placeholder="Buscar por nombre, cédula o grado (TC, MY, SI…)" value={q} onChange={(e) => setQ(e.target.value)} sx={{ flex: 1, minWidth: 260, bgcolor: 'background.paper' }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
-        {puede && abierta && (
-          <Autocomplete size="small" sx={{ width: 340, bgcolor: 'background.paper' }} options={opts} filterOptions={(x) => x} value={null} blurOnSelect clearOnBlur
-            onInputChange={(_, v) => v.length > 1 && api.get('/personal', { params: { q: v, size: 12 } }).then((r) => setOpts(r.data.items))}
-            onChange={(_, v) => v && accion(() => api.post(`/formaciones/${id}/adicionar`, { funcionario_id: v.id }))}
-            getOptionLabel={(o) => `${o.datos['GR']} ${o.datos['APELLIDOS Y NOMBRES']}`} noOptionsText="Escriba 2 letras del nombre o cédula"
-            renderInput={(p) => <TextField {...p} label="Agregar a alguien que no estaba en la lista" />} />
-        )}
+        {puede && abierta && <Button variant="contained" color="secondary" startIcon={<PersonAddIcon />} onClick={() => setAgregar(true)}>Agregar a quien llegó sin estar previsto</Button>}
       </Box>
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+      {/* Parte de cada tipo de novedad: al pulsar, se muestra quiénes son */}
+      {(d.novedades_por_tipo.length > 0 || d.partes_aparte.length > 0) && (
+        <Box>
+          <Typography sx={{ fontWeight: 700, color: 'primary.main', mb: 1 }}>Novedades por tipo <Typography component="span" color="text.secondary" sx={{ fontSize: 12.5 }}>· pulse un parte para ver quiénes lo componen</Typography></Typography>
+          <Box sx={{ display: 'grid', gap: 1.2, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)', xl: 'repeat(3, 1fr)' } }}>
+            {[...d.partes_aparte, ...d.novedades_por_tipo].map((t) => (
+              <Paper key={t.tipo} variant="outlined" onClick={() => setTipoSel(tipoSel === t.tipo ? '' : t.tipo)}
+                sx={{ p: 1.4, cursor: 'pointer', borderColor: tipoSel === t.tipo ? 'primary.main' : 'divider', borderWidth: tipoSel === t.tipo ? 2 : 1,
+                  borderLeft: `5px solid ${t.color ?? '#7a8794'}`, '&:hover': { boxShadow: 2 } }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.6 }}>
+                  <Typography sx={{ fontWeight: 700, fontSize: 14, flex: 1 }}>{t.nombre}</Typography>
+                  {t.aparte && <Chip size="small" color="secondary" label="Parte aparte" />}
+                  <Chip size="small" variant="outlined" label={`${t.total} · ${t.presentes} presentes`} />
+                </Box>
+                <ParteDisplay parte={t.parte} size="md" />
+              </Paper>
+            ))}
+          </Box>
+        </Box>
+      )}
+      {tipoSel && <Alert severity="info" variant="outlined" action={<Button size="small" onClick={() => setTipoSel('')}>Quitar filtro</Button>} sx={{ py: 0 }}>Mostrando solo los funcionarios con novedad «{[...d.partes_aparte, ...d.novedades_por_tipo].find((t) => t.tipo === tipoSel)?.nombre}».</Alert>}
+
+      <Tabs value={tipoSel ? false : tab} onChange={(_, v) => { setTab(v); setTipoSel('') }} variant="scrollable" scrollButtons="auto">
         <Tab value="faltan" label={`Faltan (${r.faltan})`} />
         <Tab value="presentes" label={`Presentes (${r.presentes_total})`} />
         <Tab value="novedad" label={`Con novedad (${r.con_novedad - r.presentes_con_novedad})`} />
+        {r.aparte > 0 && <Tab value="aparte" label={`Parte aparte (${r.aparte})`} />}
+        <Tab value="adicionales" label={`Sin estar previstos (${r.adicionales})`} />
         <Tab value="todos" label={`Todos (${d.personas.length})`} />
       </Tabs>
 
@@ -137,13 +163,16 @@ export default function FormacionDetalle() {
               <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{p.grupo ?? 'sin grupo'} · turno {p.turno ?? '—'}</Typography>
             </Box>
             {p.novedad && <Chip size="small" color={p.origen === 'con_novedad' ? 'error' : 'warning'} variant="outlined" label={p.novedad} />}
-            {p.origen === 'adicional' && <Chip size="small" color="info" variant="outlined" label="Adicional" />}
+            {p.origen === 'adicional' && <Chip size="small" color="info" variant="outlined" label="Sin estar previsto" />}
+            {p.origen === 'aparte' && <Chip size="small" color="secondary" variant="outlined" label="Parte aparte" />}
             {p.presente && <Typography sx={{ fontSize: 12, color: 'text.secondary', minWidth: 90, textAlign: 'right' }}>{hora(p.hora)} · {p.marcado_por}</Typography>}
             {can('novedades') && abierta && <Tooltip title="Registrar novedad a este funcionario"><IconButton size="small" onClick={(e) => { e.stopPropagation(); abrirNovedad(p) }}><EventNoteIcon fontSize="small" /></IconButton></Tooltip>}
           </Paper>
         ))}
         {!lista.length && <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>{tab === 'faltan' && !q ? '¡Todos los esperados ya llegaron!' : 'Sin resultados'}</Typography>}
       </Box>
+      <AgregarPersonaDialog open={agregar} onClose={() => setAgregar(false)} fechaFormacion={f.fecha} yaEnLista={new Set(d.personas.map((p) => p.funcionario_id))}
+        onPick={(x) => accion(() => api.post(`/formaciones/${id}/adicionar`, { funcionario_id: x.id }))} />
       <NovedadDialog open={!!nov} funcionario={nov} usados={usados} inicioDefault={f.fecha} onClose={() => setNov(null)} onSaved={() => { setNov(null); cargar() }} />
     </Box>
   )

@@ -47,6 +47,7 @@ class Reglas:
     jerarquia: dict = field(default_factory=dict)
     fin_exclusivo: bool = True   # la fecha de presentación ya es día disponible
     overrides: dict = field(default_factory=dict)   # texto normalizado -> {texto, tipo, efecto} (editable desde la app)
+    tipos_cfg: dict = field(default_factory=dict)   # tipo -> {efecto?, aparte?} (editable desde la app)
 
     # --- jerarquía ----------------------------------------------------------
     def rango(self, grado) -> int:
@@ -78,8 +79,19 @@ class Reglas:
             return {"tipo": o["tipo"], "efecto": o["efecto"], "origen": "personalizada", "patron": None}
         for patron, tipo, efecto in self.reglas_novedad:
             if patron.search(t):
+                fijo = self.tipos_cfg.get(tipo, {}).get("efecto")
+                if fijo:   # el efecto configurado para TODO el tipo prevalece sobre la regla general
+                    return {"tipo": tipo, "efecto": fijo, "origen": "tipo", "patron": patron.pattern}
                 return {"tipo": tipo, "efecto": efecto, "origen": "regla", "patron": patron.pattern}
+        fijo = self.tipos_cfg.get("SIN_CLASIFICAR", {}).get("efecto")
+        if fijo:
+            return {"tipo": "SIN_CLASIFICAR", "efecto": fijo, "origen": "tipo", "patron": None}
         return {"tipo": "SIN_CLASIFICAR", "efecto": self.efecto_defecto, "origen": "defecto", "patron": None}
+
+    def es_aparte(self, tipo) -> bool:
+        """¿Los funcionarios con este tipo de novedad se muestran en un parte aparte (p. ej. comisión)?"""
+        cfg = self.tipos_cfg.get(tipo, {})
+        return bool(cfg["aparte"]) if "aparte" in cfg else bool(self.tipos.get(tipo, {}).get("aparte"))
 
 
 def load_reglas(path: Path) -> Reglas:

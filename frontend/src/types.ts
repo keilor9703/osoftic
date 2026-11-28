@@ -7,6 +7,7 @@ export interface Funcionario {
   id: string; _row: number; version: string
   datos: Record<string, string | number | null>
   categoria: string | null; novedad: Novedad; con_novedad: boolean; disponible: boolean
+  activo?: boolean; baja?: { motivo: string; desde: string; por: string } | null
 }
 export interface Categoria { id: string; nombre: string; cantidad: number }
 export interface Parte { texto: string; valores: number[]; categorias: Categoria[]; total: number; sin_clasificar: number }

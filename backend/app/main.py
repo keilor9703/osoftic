@@ -22,7 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if s.github_token and s.github_repo:
         syncer = Syncer(GitHubStore(s.github_token, s.github_repo, s.github_branch, s.github_path, s.github_api), [
             Item("OFTIC.xlsx", s.excel_path), Item("OFTIC.meta.json", s.meta_file),
-            Item("reglas_novedades.json", s.overrides_file),
+            Item("reglas_novedades.json", s.overrides_file), Item("personal_inactivos.json", s.inactivos_file),
             Item("audit.db", s.audit_db, sqlite=True), Item("formaciones.db", s.formaciones_file, sqlite=True)], s.sync_interval)
         syncer.restaurar()          # ANTES de abrir el Excel y las bases: recupera lo guardado
     elif s.production:

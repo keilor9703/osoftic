@@ -598,3 +598,169 @@ def test_novedad_que_inicia_el_dia_de_la_formacion_cuenta_ese_dia_y_no_antes(cli
     b = client.post("/api/formaciones", json={"nombre": "10/10", "fecha": "2026-10-10", "filtros": {"turno": ["B"]}}).json()
     c = client.post("/api/formaciones", json={"nombre": "12/10", "fecha": "2026-10-12", "filtros": {"turno": ["B"]}}).json()
     assert [x["resumen"]["esperados"] for x in (a, b, c)] == [1, 0, 1]                         # 12/10 = día de presentación: regresó
+
+
+# ------------------------------------------------ formaciones: parte por tipo de novedad y parte aparte (comisión)
+def _nov(client, q, texto, dias=10):
+    p = _pers(client, q)
+    r = client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": texto, "inicio": HOY, "dias": dias})
+    assert r.status_code == 200, r.text
+
+
+def test_formacion_parte_de_novedades_por_tipo(client):
+    fid = client.post("/api/formaciones", json={"nombre": "Todos", "fecha": HOY, "filtros": {}}).json()["formacion"]["id"]
+    d = client.get(f"/api/formaciones/{fid}").json()
+    por = {t["tipo"]: t for t in d["novedades_por_tipo"]}
+    assert por["VACACIONES"]["parte"]["texto"] == "1-0-0-0-0" and por["VACACIONES"]["total"] == 1      # BRAVO (MY); JULIET venció
+    assert por["INCAPACIDAD"]["parte"]["texto"] == "0-0-1-0-0"                                          # FOXTROT (PT)
+    assert por["CAPACITACION"]["parte"]["texto"] == "0-1-0-0-0"                                         # DELTA (SI)
+    assert por["ADMINISTRATIVA"]["parte"]["valores"] == [0, 1, 0, 1, 0] and por["ADMINISTRATIVA"]["total"] == 2   # ECHO (SI) + GOLF (PP)
+    ids = {p["funcionario_id"] for p in d["personas"] if p["tipo_novedad"] == "VACACIONES"}
+    assert ids == {"1002"}                                                                              # al pulsar se listan quiénes son
+    assert d["partes_aparte"] == []
+
+
+def test_comision_va_en_un_parte_aparte_y_no_como_novedad(client):
+    _nov(client, "HOTEL", "COMISION EN DIBIE")
+    fid = client.post("/api/formaciones", json={"nombre": "B", "fecha": HOY, "filtros": {"turno": ["B"]}}).json()["formacion"]["id"]
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert [(t["tipo"], t["parte"]["texto"]) for t in d["partes_aparte"]] == [("COMISION", "0-0-1-0-0")]
+    assert "COMISION" not in {t["tipo"] for t in d["novedades_por_tipo"]}                               # no se mezcla con las novedades
+    hotel = next(p for p in d["personas"] if p["nombre"] == "HOTEL OCHO")
+    assert hotel["origen"] == "aparte" and d["resumen"]["aparte"] == 1
+    assert d["resumen"]["esperados"] == 1 and d["resumen"]["con_novedad"] == 1 and d["resumen"]["faltan"] == 1   # no cuenta como esperado ni como faltante
+    d = client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1008", "presente": True}).json()  # si llega, se marca
+    assert d["resumen"]["presentes_aparte"] == 1 and d["partes"]["presente"]["texto"] == "0-0-1-0-0"
+
+
+def test_parte_aparte_y_efecto_por_tipo_se_configuran_en_reglas(client):
+    _nov(client, "HOTEL", "COMISION EN DIBIE")
+    cat = client.get("/api/reglas/novedades" + Q).json()
+    com = next(t for t in cat["por_tipo"] if t["id"] == "COMISION")
+    assert com["aparte"] is True and com["efecto"] is None and com["personas"] == 1
+    # 1) la comisión deja de ser parte aparte (se configura en Reglas)
+    assert client.put("/api/reglas/novedades", json={"tipos": [{"tipo": "COMISION", "aparte": False}]}).status_code == 200
+    fid = client.post("/api/formaciones", json={"nombre": "B", "fecha": HOY, "filtros": {"turno": ["B"]}}).json()["formacion"]["id"]
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert d["partes_aparte"] == [] and {t["tipo"] for t in d["novedades_por_tipo"]} >= {"COMISION", "VACACIONES"}
+    # 2) efecto por tipo: las vacaciones dejan de excluir de los disponibles (afecta a todos los textos de ese tipo)
+    ant = dash(client)["kpis"]["fuerza_disponible"]
+    sim = client.post("/api/reglas/novedades/simular" + Q, json={"tipos": [{"tipo": "VACACIONES", "efecto": "no_excluye"}]}).json()
+    assert sim["total_afectados"] == 1 and sim["despues"]["disponible"]["total"] == ant + 1
+    client.put("/api/reglas/novedades", json={"tipos": [{"tipo": "VACACIONES", "efecto": "no_excluye"}]})
+    assert dash(client)["kpis"]["fuerza_disponible"] == ant + 1
+    a = client.get("/api/auditoria").json()["items"]
+    assert any("REGLA TIPO · VACACIONES" in x["campo"] for x in a)
+    # 3) volver a "según cada novedad"
+    client.put("/api/reglas/novedades", json={"tipos": [{"tipo": "VACACIONES", "efecto": "segun_texto"}]})
+    assert dash(client)["kpis"]["fuerza_disponible"] == ant
+    # un ajuste por texto prevalece sobre el del tipo
+    client.put("/api/reglas/novedades", json={"tipos": [{"tipo": "VACACIONES", "efecto": "no_excluye"}], "cambios": [{"texto": "VACACIONES", "efecto": "excluye", "tipo": "VACACIONES"}]})
+    assert dash(client)["kpis"]["fuerza_disponible"] == ant
+    assert client.put("/api/reglas/novedades", json={}).status_code == 422
+    assert client.put("/api/reglas/novedades", json={"tipos": [{"tipo": "NO_EXISTE", "aparte": True}]}).status_code == 422
+
+
+def test_novedad_no_vigente_no_aparece_en_las_partes_de_la_formacion(client):
+    fid = client.post("/api/formaciones", json={"nombre": "Todos", "fecha": HOY, "filtros": {}}).json()["formacion"]["id"]
+    d = client.get(f"/api/formaciones/{fid}").json()
+    juliet = next(p for p in d["personas"] if p["nombre"] == "JULIET DIEZ")          # sus vacaciones vencieron en 2025
+    assert juliet["novedad"] is None and juliet["tipo_novedad"] is None
+
+
+# ------------------------------------------------ gestión de personal: agregar, desactivar y eliminar
+NUEVO = {"GR": "te", "APELLIDOS Y NOMBRES": "nuevo lima", "CÉDULA": "2000", "GRUPO": "GUSOF", "T. DESCANSO": "B", "APTITUD": "APTO", "CELULAR": "3001234567"}
+
+
+def _filas(path):
+    ws = openpyxl.load_workbook(path)["OFTIC 2026"]
+    return ws, [(r, [c.value for c in ws[r]]) for r in range(2, ws.max_row + 1) if ws.cell(r, 3).value]
+
+
+def test_agregar_funcionario_al_excel_sin_alterar_su_estructura(client):
+    ws0, f0 = _filas(client.xlsx)
+    ant = dash(client)["partes"]["efectiva"]["valores"]
+    r = client.post(f"/api/personal?fecha={HOY}", json={"datos": NUEVO})
+    assert r.status_code == 200, r.text
+    f = r.json()["funcionario"]
+    assert f["id"] == "2000" and f["datos"]["GR"] == "TE" and f["datos"]["APELLIDOS Y NOMBRES"] == "NUEVO LIMA" and f["datos"]["No."] == 12
+    assert f["datos"]["CELULAR"] == 3001234567 and f["categoria"] == "oficiales" and f["disponible"] is True
+    assert dash(client)["partes"]["efectiva"]["valores"][0] == ant[0] + 1                       # entra al parte
+    ws1, f1 = _filas(client.xlsx)
+    assert [c.value for c in ws0[1]] == [c.value for c in ws1[1]] and len(f1) == len(f0) + 1      # mismas columnas, una fila más
+    assert f1[:-1] == f0 and f1[-1][1][2] == "NUEVO LIMA" and ws1.freeze_panes == "A2"           # lo anterior intacto
+    assert ws1.cell(f1[-1][0], 19).number_format == "dd/mm/yyyy"                                 # copia el formato de la fila anterior
+    assert client.get("/api/auditoria").json()["items"][0]["accion"] == "funcionario_creado"
+    assert len(list((client.tmp / "bk").glob("*.xlsx"))) == 1
+
+
+def test_agregar_valida_los_datos(client):
+    p = lambda d: client.post("/api/personal", json={"datos": d})
+    assert p({**NUEVO, "CÉDULA": "1001"}).status_code == 422                                      # cédula ya existe
+    assert p({"GR": "TE", "CÉDULA": "3000"}).status_code == 422                                   # falta el nombre
+    assert p({**NUEVO, "CÉDULA": "12ab"}).status_code == 422
+    assert p({**NUEVO, "COLUMNA_NUEVA": "x"}).status_code == 422                                  # no se inventan columnas
+    r = p({**NUEVO, "GR": "QQ", "CÉDULA": "3001"})
+    assert r.status_code == 200 and "no está clasificado" in r.json()["avisos"][0]               # grado desconocido: avisa
+    assert _filas(client.xlsx)[1][-1][1][1] == "QQ"
+
+
+def test_desactivar_excluye_de_todo_sin_tocar_el_excel_y_es_reversible(client):
+    antes = _filas(client.xlsx)[1]
+    ant = dash(client)["kpis"]["fuerza_efectiva"]
+    assert client.post("/api/personal/1003/desactivar", json={"motivo": ""}).status_code == 422
+    r = client.post(f"/api/personal/1003/desactivar?fecha={HOY}", json={"motivo": "Traslado a otra unidad"})
+    assert r.status_code == 200 and r.json()["funcionario"]["activo"] is False
+    assert dash(client)["kpis"]["fuerza_efectiva"] == ant - 1
+    assert client.get("/api/personal" + Q + "&q=CHARLIE").json()["total"] == 0                    # no sale en el listado normal
+    assert client.get("/api/personal" + Q + "&q=CHARLIE&inactivos=solo").json()["items"][0]["baja"]["motivo"] == "Traslado a otra unidad"
+    assert client.get("/api/personal" + Q + "&inactivos=todos&size=500").json()["total"] == ant
+    assert "CHARLIE" not in str(client.get("/api/partes/efectiva" + Q).json()["funcionarios"])
+    assert _filas(client.xlsx)[1] == antes                                                         # el Excel no cambió
+    assert client.post("/api/personal/1003/desactivar", json={"motivo": "x"}).status_code == 422   # ya inactivo
+    r = client.post(f"/api/personal/1003/reactivar?fecha={HOY}")
+    assert r.status_code == 200 and dash(client)["kpis"]["fuerza_efectiva"] == ant
+    acc = [a["accion"] for a in client.get("/api/auditoria").json()["items"]]
+    assert "funcionario_desactivado" in acc and "funcionario_reactivado" in acc
+
+
+def test_la_formacion_en_vivo_ignora_al_personal_inactivo(client):
+    fid = client.post("/api/formaciones", json={"nombre": "B", "fecha": HOY, "filtros": {"turno": ["B"]}}).json()["formacion"]["id"]
+    assert client.get(f"/api/formaciones/{fid}").json()["resumen"]["esperados"] == 1
+    client.post("/api/personal/1005/desactivar", json={"motivo": "Retiro"})                        # ECHO, el esperado
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert d["resumen"]["esperados"] == 0 and all(p["nombre"] != "ECHO CINCO" for p in d["personas"])
+
+
+def test_eliminar_funcionario_compacta_el_excel_y_renumera(client):
+    ws0, f0 = _filas(client.xlsx)
+    p = client.get("/api/personal" + Q + "&q=BRAVO").json()["items"][0]                              # fila 3, No. 2
+    assert client.delete(f"/api/personal/{p['id']}?version=malaversion").status_code == 409
+    r = client.delete(f"/api/personal/{p['id']}?version={p['version']}")
+    assert r.status_code == 200 and r.json()["nombre"] == "BRAVO DOS"
+    ws1, f1 = _filas(client.xlsx)
+    assert len(f1) == len(f0) - 1 and [c.value for c in ws0[1]] == [c.value for c in ws1[1]]
+    nombres = [v[2] for _, v in f1]
+    assert "BRAVO DOS" not in nombres and nombres == [v[2] for _, v in f0 if v[2] != "BRAVO DOS"]      # el resto, intacto y en orden
+    assert [v[0] for _, v in f1] == list(range(1, 11))                                                # No. continuo 1..10
+    assert [c.value for c in ws1[ws1.max_row]] .count(None) >= 0 and ws1["C12"].value is None          # la última fila quedó vacía
+    assert ws1.freeze_panes == "A2" and ws1.auto_filter.ref == ws0.auto_filter.ref
+    assert dash(client)["kpis"]["fuerza_efectiva"] == 10
+    a = client.get("/api/auditoria").json()["items"]
+    assert a[0]["accion"] == "funcionario_eliminado" and any(x["campo"] == "APELLIDOS Y NOMBRES" and x["valor_anterior"] == "BRAVO DOS" for x in a)
+    assert len(list((client.tmp / "bk").glob("*.xlsx"))) == 1                                         # respaldo previo
+
+
+def test_permisos_de_gestion_de_personal(client, env):
+    def tok(u, pw):
+        c = TestClient(env[0])
+        t = c.post("/api/auth/login", json={"username": u, "password": pw}).json()["access_token"]
+        c.headers["Authorization"] = f"Bearer {t}"
+        return c
+    ofi, con = tok("oficial", "oficial2026"), tok("consulta", "consulta2026")
+    assert ofi.post("/api/personal", json={"datos": {**NUEVO, "CÉDULA": "4000"}}).status_code == 200      # el Oficial agrega y desactiva
+    assert ofi.post("/api/personal/4000/desactivar", json={"motivo": "Prueba"}).status_code == 200
+    assert ofi.delete("/api/personal/4000").status_code == 403                                            # pero NO elimina
+    assert con.post("/api/personal", json={"datos": NUEVO}).status_code == 403
+    assert con.post("/api/personal/1001/desactivar", json={"motivo": "x"}).status_code == 403
+    assert client.delete("/api/personal/4000").status_code == 200                                         # el administrador sí
