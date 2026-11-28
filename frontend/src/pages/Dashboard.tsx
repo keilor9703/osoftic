@@ -48,6 +48,10 @@ export default function Dashboard() {
         grid: { left: 70, right: 20, top: 34, bottom: 20 }, yAxis: { type: 'category' as const, inverse: true, data: g.por_grupo.map((x) => x.nombre) }, xAxis: { type: 'value' as const },
         series: [{ name: 'Disponibles', type: 'bar', stack: 't', color: dark ? '#3fb58a' : C.green, data: g.por_grupo.map((x) => x.disponibles) },
           { name: 'Con novedad', type: 'bar', stack: 't', color: C.red, data: g.por_grupo.map((x) => x.novedades) }] },
+      turno: { ...base, tooltip: { trigger: 'axis' as const, axisPointer: { type: 'shadow' as const } }, legend: { top: 0, textStyle: { fontSize: 11 } },
+        grid: { left: 40, right: 12, top: 38, bottom: 28 }, xAxis: { type: 'category' as const, data: g.por_turno.map((x) => x.nombre), axisLabel: { interval: 0, fontSize: 11, width: 58, overflow: 'truncate' as const } }, yAxis: { type: 'value' as const, minInterval: 1 },
+        series: [{ name: 'Disponibles', type: 'bar', stack: 't', color: dark ? '#3fb58a' : C.green, barMaxWidth: 64, label: { show: true, fontSize: 11, color: '#fff' }, data: g.por_turno.map((x) => x.disponibles) },
+          { name: 'Con novedad', type: 'bar', stack: 't', color: C.red, barMaxWidth: 64, label: { show: true, fontSize: 11, color: '#fff', formatter: (p: { value: number }) => (p.value ? p.value : '') }, data: g.por_turno.map((x) => x.novedades) }] },
       dispvs: { ...base, color: [C.green, C.red], legend: { bottom: 0, textStyle: { fontSize: 11 } },
         series: [{ type: 'pie', radius: ['48%', '72%'], center: ['50%', '45%'], startAngle: 200, itemStyle: { borderColor: bc, borderWidth: 3 },
           label: { formatter: '{c}\n({d}%)', fontSize: 12, fontWeight: 600 }, data: g.disponibles_vs_novedades.map((x) => ({ name: x.nombre, value: x.cantidad })) }] },
@@ -160,11 +164,17 @@ export default function Dashboard() {
         <Panel title="Personal por grado"><Chart option={opts.grado} height={340} onClick={(p) => go({ grado: p.name })} /></Panel>
         <Panel title="Personal por grupo de trabajo"><Chart option={opts.grupo} height={Math.max(340, d.graficos.por_grupo.length * 24)} onClick={(p) => go({ grupo: p.name, ...(p.seriesName === 'Disponibles' ? { disponible: 'true' } : { disponible: 'false' }) })} /></Panel>
       </Box>
+      <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '1fr 1fr' } }}>
+      <Panel title="Personal por turno de descanso · pulse una barra para ver quiénes son">
+        {d.graficos.por_turno.length ? <Chart option={opts.turno} height={300}
+          onClick={(p) => p.name !== 'SIN TURNO' && go({ turno: p.name, disponible: p.seriesName === 'Disponibles' ? 'true' : 'false' })} /> : <Typography color="text.secondary" sx={{ py: 6, textAlign: 'center' }}>Sin datos de turno</Typography>}
+      </Panel>
       <Panel title="Evolución de las novedades registradas">
         {d.graficos.evolucion_suficiente ? <Chart option={opts.evol} height={220} /> : (
           <Typography color="text.secondary" sx={{ fontSize: 14 }}>Aún no hay historial suficiente. La evolución se construye con los cambios de novedad registrados en OSOFTIC (se muestra desde 2 días con registros).</Typography>
         )}
       </Panel>
+      </Box>
     </Box>
   )
 }

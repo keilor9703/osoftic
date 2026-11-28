@@ -21,6 +21,7 @@ export interface Dashboard {
     por_categoria: Categoria[]
     por_grado: { nombre: string; cantidad: number; categoria: string | null }[]
     por_grupo: { nombre: string; disponibles: number; novedades: number }[]
+    por_turno: { nombre: string; disponibles: number; novedades: number }[]
     disponibles_vs_novedades: { nombre: string; cantidad: number }[]
     novedades_por_tipo: { nombre: string; id: string; color: string; cantidad: number }[]
     novedades_detalle: { nombre: string; cantidad: number }[]

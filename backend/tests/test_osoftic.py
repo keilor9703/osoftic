@@ -964,3 +964,16 @@ def test_las_novedades_de_dia_completo_no_cambian_con_la_hora(client):
     assert _a_las(client, "23:59", fecha="2026-10-25", q="BRAVO")[1] is False
     assert _a_las(client, "00:00", fecha="2026-10-26", q="BRAVO")[1] is True
     assert _a_las(client, "12:00", fecha="2026-10-26", q="BRAVO")[1] is True
+
+
+def test_dashboard_distribucion_por_turno_de_descanso(client):
+    t = {x["nombre"]: x for x in dash(client)["graficos"]["por_turno"]}
+    assert list(t) == ["A", "B", "C", "SIN TURNO"]                                  # A, B, C en orden y luego el resto ("B " se normaliza)
+    assert (t["A"]["disponibles"], t["A"]["novedades"]) == (4, 1)                   # DELTA (curso) fuera de disponibilidad
+    assert (t["B"]["disponibles"], t["B"]["novedades"]) == (1, 2)                   # BRAVO (vacaciones) y HOTEL (novedad sin regla)
+    assert (t["C"]["disponibles"], t["C"]["novedades"]) == (1, 1)
+    assert t["SIN TURNO"]["disponibles"] == 1
+    assert sum(x["disponibles"] + x["novedades"] for x in t.values()) == 11         # nadie se pierde ni se cuenta dos veces
+    f = dash(client).get("graficos")["por_turno"]
+    filtrado = client.get("/api/dashboard" + Q + "&turno=B").json()["graficos"]["por_turno"]
+    assert [x["nombre"] for x in filtrado] == ["B"]                                 # respeta los filtros combinados

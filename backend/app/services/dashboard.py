@@ -29,6 +29,14 @@ def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
         d["disponibles" if r["disponible"] else "novedades"] += 1
     grupos = sorted(grupos.values(), key=lambda d: -(d["disponibles"] + d["novedades"]))
 
+    turnos: dict = {}
+    for r in registros:
+        t = r["datos"].get(c["turno"]) or "SIN TURNO"
+        d = turnos.setdefault(t, {"nombre": t, "disponibles": 0, "novedades": 0})
+        d["disponibles" if r["disponible"] else "novedades"] += 1
+    # turnos A, B y C primero (en ese orden); los demás valores del Excel por cantidad
+    por_turno = sorted(turnos.values(), key=lambda d: (0, d["nombre"], 0) if d["nombre"] in ("A", "B", "C") else (1, "", -(d["disponibles"] + d["novedades"])))
+
     tipos = Counter(r["novedad"]["tipo"] for r in registros if r["con_novedad"])
     detalle = Counter(r["novedad"]["texto"] for r in registros if r["con_novedad"])
 
@@ -59,6 +67,7 @@ def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
             "por_categoria": efectiva["categorias"],
             "por_grado": [{"nombre": g, "cantidad": por_grado[g], "categoria": cat_de_grado[g]} for g in grados],
             "por_grupo": grupos,
+            "por_turno": por_turno,
             "disponibles_vs_novedades": [
                 {"nombre": "Disponibles", "cantidad": nd, "filtro": {"disponible": True}},
                 {"nombre": "Fuera de disponibilidad", "cantidad": n - nd, "filtro": {"disponible": False}}],
