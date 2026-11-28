@@ -25,7 +25,7 @@ class Settings:
     # respaldo externo en un repositorio PRIVADO de GitHub (opcional)
     github_token: str | None = None
     github_repo: str | None = None
-    github_branch: str = "main"
+    github_branch: str | None = None
     github_path: str = "datos"
     github_api: str = "https://api.github.com"
     sync_interval: float = 10.0
@@ -63,7 +63,7 @@ def load_settings() -> Settings:
         production=production,
         github_token=os.getenv("OSOFTIC_GITHUB_TOKEN") or None,
         github_repo=os.getenv("OSOFTIC_GITHUB_REPO") or None,
-        github_branch=os.getenv("OSOFTIC_GITHUB_BRANCH", "main"),
+        github_branch=os.getenv("OSOFTIC_GITHUB_BRANCH") or None,
         github_path=os.getenv("OSOFTIC_GITHUB_PATH", "datos"),
         cors_origins=tuple(o.strip().rstrip("/") for o in os.getenv("OSOFTIC_CORS_ORIGINS", "").split(",") if o.strip())
         or Settings.__dataclass_fields__["cors_origins"].default,

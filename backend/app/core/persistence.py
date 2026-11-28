@@ -26,7 +26,7 @@ log = logging.getLogger("osoftic.persistencia")
 
 
 class GitHubStore:
-    def __init__(self, token: str, repo: str, branch: str = "main", base_path: str = "datos", api_url: str = "https://api.github.com"):
+    def __init__(self, token: str, repo: str, branch: str | None = None, base_path: str = "datos", api_url: str = "https://api.github.com"):
         self.token, self.repo, self.branch = token, repo, branch
         self.base, self.api = base_path.strip("/"), api_url.rstrip("/")
         self._sha: dict[str, str] = {}
@@ -43,19 +43,37 @@ class GitHubStore:
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
+    @property
+    def _rama(self) -> str:
+        return self.branch or "main"
+
     def _ruta(self, name: str) -> str:
         return f"/repos/{self.repo}/contents/{urllib.parse.quote(self.base + '/' + name)}"
 
     def verificar(self) -> None:
-        """Debe existir, ser accesible y ser PRIVADO."""
+        """Comprueba, con mensajes accionables: acceso, repositorio privado, permiso de escritura y rama."""
         st, data = self._req("GET", f"/repos/{self.repo}")
+        if st == 401:
+            raise RuntimeError("GitHub rechazó el token (HTTP 401): está mal copiado, vencido o revocado. Genere uno nuevo y actualice OSOFTIC_GITHUB_TOKEN.")
+        if st in (403, 404):
+            raise RuntimeError(f"No se encuentra el repositorio «{self.repo}» o el token no tiene acceso a él (HTTP {st}). Revise que OSOFTIC_GITHUB_REPO sea exactamente "
+                               "usuario/repositorio y que el token (Fine-grained) incluya ese repositorio en «Only select repositories».")
         if st != 200:
-            raise RuntimeError(f"No se pudo acceder al repositorio de datos {self.repo} (HTTP {st}). Revise el token y el nombre.")
-        if not json.loads(data).get("private"):
+            raise RuntimeError(f"GitHub respondió HTTP {st} al consultar {self.repo}")
+        info = json.loads(data)
+        if not info.get("private"):
             raise RuntimeError(f"El repositorio {self.repo} es PÚBLICO. Por seguridad no se guardan datos personales allí: hágalo privado.")
+        perms = info.get("permissions")
+        if perms is not None and not perms.get("push"):
+            raise RuntimeError("El token solo puede LEER el repositorio. Edite el token y dé el permiso «Contents: Read and write».")
+        self.branch = self.branch or info.get("default_branch") or "main"
+        st, _ = self._req("GET", f"/repos/{self.repo}/branches/{urllib.parse.quote(self.branch)}")
+        if st == 404:
+            raise RuntimeError(f"La rama «{self.branch}» no existe en {self.repo}. Si el repositorio está vacío, créelo con «Add a README»; "
+                               "si su rama principal se llama distinto, defina OSOFTIC_GITHUB_BRANCH.")
 
     def get(self, name: str) -> bytes | None:
-        st, data = self._req("GET", f"{self._ruta(name)}?ref={urllib.parse.quote(self.branch)}", raw=True)
+        st, data = self._req("GET", f"{self._ruta(name)}?ref={urllib.parse.quote(self._rama)}", raw=True)
         if st == 404:
             return None
         if st != 200:
@@ -63,13 +81,13 @@ class GitHubStore:
         return data
 
     def _sha_actual(self, name: str) -> str | None:
-        st, data = self._req("GET", f"{self._ruta(name)}?ref={urllib.parse.quote(self.branch)}")
+        st, data = self._req("GET", f"{self._ruta(name)}?ref={urllib.parse.quote(self._rama)}")
         return json.loads(data).get("sha") if st == 200 else None
 
     def put(self, name: str, data: bytes, mensaje: str) -> None:
         for intento in range(2):
             sha = self._sha.get(name) or self._sha_actual(name)
-            body = {"message": mensaje, "content": base64.b64encode(data).decode(), "branch": self.branch}
+            body = {"message": mensaje, "content": base64.b64encode(data).decode(), "branch": self._rama}
             if sha:
                 body["sha"] = sha
             st, resp = self._req("PUT", self._ruta(name), body)
@@ -107,7 +125,8 @@ class Syncer:
 
     # ---- estado visible en la app
     def estado(self) -> dict:
-        return {"activa": self.activa, "ultima_sincronizacion": self.ultima, "error": self.error, "restaurados": self.restaurados}
+        return {"activa": self.activa, "ultima_sincronizacion": self.ultima, "error": self.error, "restaurados": self.restaurados,
+                "repositorio": getattr(self.store, "repo", None), "rama": getattr(self.store, "branch", None)}
 
     # ---- restaurar al arrancar
     def restaurar(self) -> None:
@@ -124,11 +143,12 @@ class Syncer:
                 self._hash[it.name] = _sha(data)
                 self.restaurados.append(it.name)
                 log.info("Restaurado desde el repositorio de datos: %s", it.name)
-        except Exception as e:  # sin red o sin permisos: la app arranca igual, pero lo informa
-            self.error = str(e)
-            if "PÚBLICO" in str(e):
-                self.activa = False
-            log.error("Persistencia: %s", e)
+        except Exception as e:
+            # La app arranca igual, pero SIN subir nada: así un fallo de configuración o de red al iniciar
+            # no puede reemplazar los datos buenos del repositorio por archivos vacíos recién creados.
+            self.activa = False
+            self.error = f"{e} Corrija la configuración y reinicie el servicio; mientras tanto los cambios NO se respaldan."
+            log.error("Persistencia desactivada: %s", e)
 
     # ---- subir lo que cambió
     def _bytes(self, it: Item) -> bytes | None:

@@ -18,8 +18,9 @@ from tests.conftest import build_xlsx
 
 class FakeGitHub:
     """Implementa lo mínimo de la API de contenidos de GitHub (con la exigencia de sha al actualizar)."""
-    def __init__(self, privado=True):
+    def __init__(self, privado=True, push=True, rama="main", fallos_put=0):
         self.privado, self.archivos, self.commits, self.sha_n = privado, {}, 0, 0
+        self.push, self.rama, self.fallos_put = push, rama, fallos_put
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -33,8 +34,11 @@ class FakeGitHub:
             def do_GET(self):
                 if not self._auth(): return
                 if re.fullmatch(r"/repos/o/r", self.path):
-                    return self._send(200, json.dumps({"private": outer.privado}).encode())
-                m = re.match(r"/repos/o/r/contents/(.+?)\?ref=main", self.path)
+                    return self._send(200, json.dumps({"private": outer.privado, "default_branch": outer.rama, "permissions": {"push": outer.push}}).encode())
+                m = re.fullmatch(r"/repos/o/r/branches/(.+)", self.path)
+                if m:
+                    return self._send(200 if m.group(1) == outer.rama else 404, b"{}")
+                m = re.match(r"/repos/o/r/contents/(.+?)\?ref=" + outer.rama, self.path)
                 if not m: return self._send(404, b"{}")
                 f = outer.archivos.get(m.group(1))
                 if not f: return self._send(404, b"{}")
@@ -43,6 +47,9 @@ class FakeGitHub:
                 self._send(200, json.dumps({"sha": f["sha"]}).encode())
             def do_PUT(self):
                 if not self._auth(): return
+                if outer.fallos_put > 0:
+                    outer.fallos_put -= 1
+                    return self._send(500, b'{"message":"boom"}')
                 m = re.match(r"/repos/o/r/contents/(.+)", self.path)
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 path = m.group(1); actual = outer.archivos.get(path)
@@ -67,8 +74,8 @@ def gh():
     g.srv.shutdown()
 
 
-def store(gh, token="tok"):
-    return GitHubStore(token, "o/r", "main", "datos", gh.url)
+def store(gh, token="tok", repo="o/r", branch=None):
+    return GitHubStore(token, repo, branch, "datos", gh.url)
 
 
 def settings(tmp, gh):
@@ -92,7 +99,7 @@ def test_cliente_github_sube_lee_y_actualiza_con_sha(gh):
     assert s.get("a.bin") == b"dos" and gh.commits == 2 and s.get("no-existe") is None
     otro = store(gh); otro.put("a.bin", b"tres", "m3")  # cliente nuevo (sin sha en memoria) consulta el sha y actualiza
     assert gh.datos("a.bin") == b"tres"
-    with pytest.raises(RuntimeError, match="HTTP 401"):
+    with pytest.raises(RuntimeError, match="rechazó el token"):
         store(gh, "malo").verificar()
 
 
@@ -129,13 +136,33 @@ def test_no_pisa_lo_local_con_lo_remoto(gh, tmp_path):
     assert a.read_text() == "local" and sy.restaurados == []
 
 
-def test_sin_red_la_app_no_se_cae_y_reintenta(gh, tmp_path):
+def test_diagnosticos_accionables(gh):
+    with pytest.raises(RuntimeError, match="usuario/repositorio"):
+        store(gh, repo="o/mal-escrito").verificar()                          # 404: nombre mal o token sin acceso
+    gh.push = False
+    with pytest.raises(RuntimeError, match="solo puede LEER"):
+        store(gh).verificar()
+    gh.push = True
+    with pytest.raises(RuntimeError, match="no existe en o/r"):
+        store(gh, branch="otra").verificar()
+    gh.rama = "master"                                                        # repo cuya rama principal no es 'main'
+    s = store(gh); s.verificar(); s.put("x", b"1", "m")
+    assert s.branch == "master" and gh.datos("x") == b"1"                     # la detecta sola
+
+
+def test_si_el_respaldo_falla_al_arrancar_no_sube_nada_y_lo_dice(gh, tmp_path):
+    a = tmp_path / "a.txt"; a.write_text("datos nuevos")
+    sy = Syncer(store(gh, repo="o/mal"), [Item("a.txt", a)]); sy.restaurar()
+    assert sy.activa is False and "usuario/repositorio" in sy.error and "reinicie" in sy.error
+    assert sy.sincronizar() == 0 and gh.commits == 0                          # no pisa el repositorio con datos vacíos o nuevos
+
+
+def test_fallo_transitorio_durante_el_uso_se_reintenta(gh, tmp_path):
     a = tmp_path / "a.txt"; a.write_text("x")
-    sy = Syncer(GitHubStore("tok", "o/r", "main", "datos", "http://127.0.0.1:9"), [Item("a.txt", a)])
-    sy.restaurar(); assert sy.error
-    assert sy.sincronizar() == 0 and sy.error                            # falla sin lanzar excepción
-    sy.store = store(gh)
-    assert sy.sincronizar() == 1 and sy.error is None                    # vuelve la conexión: sube lo pendiente
+    sy = Syncer(store(gh), [Item("a.txt", a)]); sy.restaurar()
+    gh.fallos_put = 1                                                         # GitHub falla una vez
+    assert sy.sincronizar() == 0 and sy.error and sy.activa
+    assert sy.sincronizar() == 1 and sy.error is None and gh.datos("a.txt") == b"x"
 
 
 def test_escenario_real_subo_el_excel_render_se_reinicia_y_no_hay_que_volver_a_subirlo(gh, tmp_path):
