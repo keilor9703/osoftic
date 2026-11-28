@@ -22,6 +22,25 @@ class Settings:
     max_upload_mb: int = 15
     overrides_path: Path | None = None
     formaciones_db: Path | None = None
+    # respaldo externo en un repositorio PRIVADO de GitHub (opcional)
+    github_token: str | None = None
+    github_repo: str | None = None
+    github_branch: str = "main"
+    github_path: str = "datos"
+    github_api: str = "https://api.github.com"
+    sync_interval: float = 10.0
+
+    @property
+    def overrides_file(self) -> Path:
+        return self.overrides_path or self.excel_path.parent / "reglas_novedades.json"
+
+    @property
+    def formaciones_file(self) -> Path:
+        return self.formaciones_db or self.audit_db.parent / "formaciones.db"
+
+    @property
+    def meta_file(self) -> Path:
+        return self.excel_path.with_suffix(".meta.json")
 
 
 def load_settings() -> Settings:
@@ -42,6 +61,10 @@ def load_settings() -> Settings:
         jwt_minutes=int(os.getenv("OSOFTIC_JWT_MINUTES", "480")),
         max_backups=int(os.getenv("OSOFTIC_MAX_BACKUPS", "50")),
         production=production,
+        github_token=os.getenv("OSOFTIC_GITHUB_TOKEN") or None,
+        github_repo=os.getenv("OSOFTIC_GITHUB_REPO") or None,
+        github_branch=os.getenv("OSOFTIC_GITHUB_BRANCH", "main"),
+        github_path=os.getenv("OSOFTIC_GITHUB_PATH", "datos"),
         cors_origins=tuple(o.strip().rstrip("/") for o in os.getenv("OSOFTIC_CORS_ORIGINS", "").split(",") if o.strip())
         or Settings.__dataclass_fields__["cors_origins"].default,
     )

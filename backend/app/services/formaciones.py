@@ -41,25 +41,48 @@ def crear(ctx: Context, nombre: str, fecha: str, descripcion: str | None, filtro
         raise ValidationFailed("La formación necesita un nombre")
     dia = _fecha(fecha)
     vals = {k: [str(x) for x in v] for k, v in (filtros or {}).items() if k in CAMPOS and v}
-    # la vigencia de las novedades se evalúa en la FECHA de la formación (p. ej. el sábado)
-    sel = flt.aplicar(ctx.registros(dia), flt.Filtros(valores=vals), ctx.reglas)
-    if not sel:
+    if not flt.aplicar(ctx.registros(dia), flt.Filtros(valores=vals), ctx.reglas):
         raise ValidationFailed("Con esos filtros no hay funcionarios para la formación")
-    personas = [_persona(ctx, r, "esperado" if r["disponible"] else "con_novedad") for r in sel]
-    fid = repo(ctx).crear(nombre, dia.isoformat(), (descripcion or "").strip() or None, json.dumps(vals, ensure_ascii=False), usuario, personas)
-    ctx.audit.registrar(usuario, "formacion_creada", str(fid), nombre, [{"campo": "FORMACIÓN", "anterior": None, "nuevo": f"{nombre} · {dia} · {len(personas)} funcionarios"}])
+    fid = repo(ctx).crear(nombre, dia.isoformat(), (descripcion or "").strip() or None, json.dumps(vals, ensure_ascii=False), usuario)
+    ctx.audit.registrar(usuario, "formacion_creada", str(fid), nombre, [{"campo": "FORMACIÓN", "anterior": None, "nuevo": f"{nombre} · {dia}"}])
     return detalle(ctx, fid)
 
 
 def _info(ctx, fid):
-    f, ps = repo(ctx).obtener(fid)
+    f, marcas, ads = repo(ctx).obtener(fid)
     if not f:
         raise NotFound(f"Formación no encontrada: {fid}")
-    return f, ps
+    return f, marcas, ads
 
 
-def detalle(ctx: Context, fid: int) -> dict:
-    f, ps = _info(ctx, fid)
+def _personas_vivas(ctx: Context, f: dict, marcas: dict, ads: set) -> list[dict]:
+    """Lista CALCULADA con el personal y las novedades de este momento, evaluados en la fecha de la formación.
+
+    - cumple el criterio y está disponible          -> esperado
+    - cumple el criterio y una novedad lo excluye   -> con_novedad (no se espera; si llega se marca)
+    - agregado a mano o ya marcado presente, aunque ya no cumpla el criterio -> adicional
+    """
+    dia = _fecha(f["fecha"])
+    todos = ctx.registros(dia)
+    por_id = {r["id"]: r for r in todos}
+    vals = json.loads(f["filtros"] or "{}")
+    en_criterio = flt.aplicar(todos, flt.Filtros(valores=vals), ctx.reglas)
+    out, vistos = [], set()
+    for r in en_criterio:
+        out.append(_persona(ctx, r, "esperado" if r["disponible"] else "con_novedad")); vistos.add(r["id"])
+    extra = set(ads) | {i for i, m in marcas.items() if m["presente"]}
+    for i in extra - vistos:
+        if i in por_id:
+            out.append(_persona(ctx, por_id[i], "adicional"))
+    out.sort(key=lambda p: (p["rango"], p["fila"]))
+    for p in out:
+        m = marcas.get(p["funcionario_id"])
+        p.update(presente=bool(m and m["presente"]), hora=m["hora"] if m and m["presente"] else None,
+                 marcado_por=m["marcado_por"] if m and m["presente"] else None)
+    return out
+
+
+def _armar(ctx: Context, f: dict, ps: list[dict], congelada: bool) -> dict:
     R = ctx.reglas
     esp = [p for p in ps if p["origen"] == "esperado"]
     cn = [p for p in ps if p["origen"] == "con_novedad"]
@@ -67,45 +90,70 @@ def detalle(ctx: Context, fid: int) -> dict:
     pres = [p for p in ps if p["presente"]]
     falta = [p for p in esp if not p["presente"]]
     cnt = lambda lst: partes.contar([{"categoria": p["categoria"]} for p in lst], R)
-    f["filtros"] = json.loads(f["filtros"] or "{}")
+    f = {k: v for k, v in f.items() if k != "snapshot"}
+    f["filtros"] = json.loads(f["filtros"] or "{}") if isinstance(f["filtros"], str) else f["filtros"]
     return {
-        "formacion": f,
+        "formacion": f, "congelada": congelada,
         "resumen": {"esperados": len(esp), "presentes_esperados": sum(p["presente"] for p in esp), "faltan": len(falta),
                     "con_novedad": len(cn), "presentes_con_novedad": sum(p["presente"] for p in cn),
                     "adicionales": len(ad), "presentes_total": len(pres)},
         "partes": {"esperado": cnt(esp), "presente": cnt(pres), "falta": cnt(falta)},
-        "personas": [{**p, "presente": bool(p["presente"])} for p in ps],
+        "personas": ps,
     }
 
 
-def marcar(ctx: Context, fid: int, funcionario_id: str, presente: bool, usuario: str) -> dict:
-    f, _ = _info(ctx, fid)
+def detalle(ctx: Context, fid: int) -> dict:
+    f, marcas, ads = _info(ctx, fid)
+    if f["estado"] == "cerrada" and f["snapshot"]:           # cerrada: el resultado queda fijo
+        return _armar(ctx, f, json.loads(f["snapshot"]), True)
+    return _armar(ctx, f, _personas_vivas(ctx, f, marcas, ads), False)
+
+
+def listar(ctx: Context) -> list[dict]:
+    out = []
+    for f in repo(ctx).todas():
+        d = detalle(ctx, f["id"])
+        r = d["resumen"]
+        out.append({**d["formacion"], "esperados": r["esperados"], "presentes_esperados": r["presentes_esperados"], "presentes": r["presentes_total"]})
+    return out
+
+
+def _abierta(ctx, fid):
+    f, marcas, ads = _info(ctx, fid)
     if f["estado"] != "abierta":
         raise ValidationFailed("La formación está cerrada. Reábrala para seguir marcando.")
-    if not repo(ctx).marcar(fid, funcionario_id, presente, usuario):
+    return f, marcas, ads
+
+
+def marcar(ctx: Context, fid: int, funcionario_id: str, presente: bool, usuario: str) -> dict:
+    f, marcas, ads = _abierta(ctx, fid)
+    if funcionario_id not in {p["funcionario_id"] for p in _personas_vivas(ctx, f, marcas, ads)}:
         raise NotFound("El funcionario no está en esta formación")
+    repo(ctx).marcar(fid, funcionario_id, presente, usuario)
     return detalle(ctx, fid)
 
 
 def adicionar(ctx: Context, fid: int, funcionario_id: str, usuario: str) -> dict:
-    f, _ = _info(ctx, fid)
-    if f["estado"] != "abierta":
-        raise ValidationFailed("La formación está cerrada. Reábrala para seguir marcando.")
-    r = ctx.obtener(funcionario_id, _fecha(f["fecha"]))
-    repo(ctx).adicionar(fid, _persona(ctx, r, "adicional"), usuario)
+    f, _, _ = _abierta(ctx, fid)
+    ctx.obtener(funcionario_id, _fecha(f["fecha"]))        # NotFound si no existe
+    repo(ctx).adicionar(fid, funcionario_id, usuario)
+    repo(ctx).marcar(fid, funcionario_id, True, usuario)
     return detalle(ctx, fid)
 
 
 def cambiar_estado(ctx: Context, fid: int, estado: str, usuario: str) -> dict:
-    f, _ = _info(ctx, fid)
-    repo(ctx).estado(fid, estado)
+    f, marcas, ads = _info(ctx, fid)
+    if estado == "cerrada":
+        repo(ctx).cerrar(fid, json.dumps(_personas_vivas(ctx, f, marcas, ads), ensure_ascii=False))   # congela el resultado
+    else:
+        repo(ctx).reabrir(fid)
     ctx.audit.registrar(usuario, f"formacion_{'cerrada' if estado == 'cerrada' else 'reabierta'}", str(fid), f["nombre"],
                         [{"campo": "FORMACIÓN", "anterior": f["estado"], "nuevo": estado}])
     return detalle(ctx, fid)
 
 
 def eliminar(ctx: Context, fid: int, usuario: str) -> None:
-    f, _ = _info(ctx, fid)
+    f, _, _ = _info(ctx, fid)
     repo(ctx).eliminar(fid)
     ctx.audit.registrar(usuario, "formacion_eliminada", str(fid), f["nombre"], [{"campo": "FORMACIÓN", "anterior": f["nombre"], "nuevo": None}])
 

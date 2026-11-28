@@ -45,3 +45,22 @@ Resultado real (204 funcionarios): **fuerza efectiva 30-129-27-6-12**, verificad
 
 ## Partes dinámicos
 Se definen en `reglas.yaml` (`partes:`) con filtros declarativos (`disponible`, `con_novedad`, `tipos`) o un `parametro` (grupo, turno, aptitud…). Agregar uno no requiere código.
+
+
+## Fechas de las novedades (regla exacta)
+La novedad cubre el intervalo **[INICIO, PRESENTACIÓN)**: desde el día de inicio hasta el día **anterior** a la presentación.
+`PRESENTACIÓN = INICIO + DIAS` es el día en que el funcionario **regresa**: ese día ya figura disponible.
+
+| Fecha de corte | Estado | ¿Excluye / cuenta como novedad? |
+|---|---|---|
+| antes de INICIO | **Programada** | No |
+| INICIO … día anterior a PRESENTACIÓN (último día) | Vigente / Termina pronto (≤ 7 días) | Sí |
+| PRESENTACIÓN o después | **Vencida** (terminó) | No |
+| sin fecha de fin | Vigente hasta que alguien la finalice | Sí |
+
+Ejemplo del Excel: vacaciones desde 26/09, 30 días → último día 25/10, se presenta 26/10 (ese día ya está disponible).
+Si en su institución la fecha de presentación aún cuenta como día de novedad, cambie `presentacion_es_dia_disponible: false` en `reglas.yaml`.
+La "fecha de hoy" se calcula en hora de Colombia (`OSOFTIC_TZ`, por defecto `America/Bogota`), no en la del servidor; en pantalla, la fecha de corte avisa en naranja cuando no es hoy y se renueva sola a medianoche.
+
+## Formaciones en vivo
+La lista de una formación no se congela al crearla: se recalcula en cada consulta con el personal y las novedades vigentes **en la fecha de la formación**. Solo se guardan el criterio, las marcas de llegada y las personas agregadas a mano. Al **cerrar**, el resultado queda fijo; al reabrir, vuelve a calcularse. Las novedades de asistencia (llegada tarde, no llegó, inasistencia) están configuradas como *novedad que no excluye*: se registran pero la persona sigue siendo esperada.

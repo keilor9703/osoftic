@@ -73,7 +73,7 @@ def _validar_lote(ctx: Context, id_actual: str):
     return v
 
 
-def actualizar(ctx: Context, id_: str, version: str | None, cambios: dict, usuario: str, accion="edicion") -> dict:
+def actualizar(ctx: Context, id_: str, version: str | None, cambios: dict, usuario: str, accion="edicion", hoy=None) -> dict:
     reg = ctx.obtener(id_)
     diffs = ctx.repo.apply_changes([{"row": reg["_row"], "version": version, "set": cambios}],
                                    validator=_validar_lote(ctx, id_))
@@ -82,4 +82,4 @@ def actualizar(ctx: Context, id_: str, version: str | None, cambios: dict, usuar
     nuevo_id = id_
     if ctx.reglas.columnas["cedula"] in cambios:
         nuevo_id = str(cambios[ctx.reglas.columnas["cedula"]]).strip() or id_
-    return {"cambios": len(diffs), "funcionario": ctx.obtener(nuevo_id)}
+    return {"cambios": len(diffs), "funcionario": ctx.obtener(nuevo_id, hoy)}  # evaluado en la fecha de corte elegida

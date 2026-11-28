@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { AppBar, Avatar, Box, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, TextField, Toolbar, Tooltip, Typography, useMediaQuery } from '@mui/material'
+import { AppBar, Avatar, Box, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, TextField, Toolbar, Tooltip, Typography, useMediaQuery } from '@mui/material'
 import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import PeopleIcon from '@mui/icons-material/GroupsOutlined'
 import EventNoteIcon from '@mui/icons-material/EventNoteOutlined'
@@ -29,7 +29,7 @@ const NAV = [
 ]
 
 export default function Layout() {
-  const { user, logout, can, fecha, setFecha } = useAuth()
+  const { user, logout, can, fecha, setFecha, esHoy, irAHoy } = useAuth()
   const [open, setOpen] = useState(false)
   const mobile = useMediaQuery('(max-width:900px)')
   const loc = useLocation()
@@ -78,9 +78,10 @@ export default function Layout() {
           <Toolbar sx={{ gap: 1.5 }}>
             {mobile && <IconButton onClick={() => setOpen(true)}><MenuIcon /></IconButton>}
             <Typography variant="h6" sx={{ flex: 1 }}>{titulo}</Typography>
-            <Tooltip title="Fecha de corte con que se calculan vigencias y partes">
-              <TextField size="small" type="date" label="Fecha de corte" value={fecha} onChange={(e) => setFecha(e.target.value || hoyISO())}
-                InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />
+            {!esHoy && <Button size="small" variant="contained" color="warning" onClick={irAHoy}>Volver a hoy</Button>}
+            <Tooltip title={esHoy ? 'Día con el que se calculan las novedades y los partes (hoy)' : 'ATENCIÓN: no está viendo el día de hoy. Los partes corresponden a la fecha elegida.'}>
+              <TextField size="small" type="date" label={esHoy ? 'Fecha de corte · hoy' : 'Fecha de corte · NO es hoy'} value={fecha} onChange={(e) => setFecha(e.target.value || hoyISO())}
+                color={esHoy ? 'primary' : 'warning'} focused={!esHoy} InputLabelProps={{ shrink: true }} sx={{ width: 200 }} />
             </Tooltip>
             <ModeToggle />
           </Toolbar>

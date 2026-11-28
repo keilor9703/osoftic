@@ -16,7 +16,7 @@ def _fecha(v, campo):
 
 
 def guardar(ctx: Context, id_: str, version, usuario: str, *, texto: str, inicio=None, dias=None, fin=None,
-            accion="novedad_registrada") -> dict:
+            accion="novedad_registrada", hoy=None) -> dict:
     """Registra/modifica la novedad de un funcionario. Acción explícita del usuario."""
     c = ctx.reglas.columnas
     texto = (texto or "").strip()
@@ -38,16 +38,16 @@ def guardar(ctx: Context, id_: str, version, usuario: str, *, texto: str, inicio
         raise ValidationFailed("La fecha de fin no puede ser anterior al inicio")
     cambios = {c["novedad"]: texto, c["novedad_inicio"]: inicio.isoformat() if inicio else None,
                c["novedad_dias"]: dias, c["novedad_fin"]: fin.isoformat() if fin else None}
-    return personal.actualizar(ctx, id_, version, cambios, usuario, accion)
+    return personal.actualizar(ctx, id_, version, cambios, usuario, accion, hoy)
 
 
-def finalizar(ctx: Context, id_: str, version, usuario: str) -> dict:
+def finalizar(ctx: Context, id_: str, version, usuario: str, hoy=None) -> dict:
     c = ctx.reglas.columnas
     reg = ctx.obtener(id_)
     if not reg["novedad"]["texto"]:
         raise ValidationFailed("El funcionario no tiene una novedad que finalizar")
     cambios = {c["novedad"]: None, c["novedad_inicio"]: None, c["novedad_dias"]: None, c["novedad_fin"]: None}
-    return personal.actualizar(ctx, id_, version, cambios, usuario, "novedad_finalizada")
+    return personal.actualizar(ctx, id_, version, cambios, usuario, "novedad_finalizada", hoy)
 
 
 def listar(ctx: Context, registros, *, tipo=None, estado=None, q=None, sort="jerarquia", order="asc") -> dict:

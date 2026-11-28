@@ -35,6 +35,7 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
 
     tiene = texto is not None
     tipo = efecto = estado = None
+    ultimo_dia = (fin - timedelta(days=1) if reglas.fin_exclusivo else fin) if fin else None
     dias_restantes = None
     dias_para_inicio = None
     if tiene:
@@ -47,9 +48,10 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
         elif fin is None:
             estado = "vigente"  # sin fecha de fin: se asume vigente
         else:
-            dias_restantes = (fin - hoy).days
-            if dias_restantes < 0:
-                estado = "vencida"
+            # Intervalo [inicio, presentación): el día de PRESENTACIÓN el funcionario ya regresó.
+            dias_restantes = (fin - hoy).days          # días que faltan para que se presente
+            if hoy > ultimo_dia:
+                estado = "vencida"                     # terminó: hoy es la presentación o ya pasó
             elif dias_restantes <= reglas.dias_proximas:
                 estado = "por_vencer"
             else:
@@ -70,7 +72,7 @@ def enriquecer(row: int, rec: dict, reglas: Reglas, hoy: date) -> dict:
         "novedad": {
             "texto": texto, "tipo": tipo, "efecto": efecto, "estado": estado,
             "inicio": inicio.isoformat() if inicio else None, "dias": dias,
-            "fin": fin.isoformat() if fin else None, "dias_restantes": dias_restantes, "dias_para_inicio": dias_para_inicio,
+            "fin": fin.isoformat() if fin else None, "ultimo_dia": ultimo_dia.isoformat() if ultimo_dia else None, "dias_restantes": dias_restantes, "dias_para_inicio": dias_para_inicio,
             "vigente": bool(vigente),
         },
         "con_novedad": bool(vigente),

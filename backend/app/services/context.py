@@ -3,6 +3,8 @@ import json
 import os
 from datetime import date
 
+from ..core.clock import hoy as hoy_local
+
 from ..core.config import Settings
 from ..core.errors import NotFound, ValidationFailed
 from ..repositories.audit_repository import AuditRepository
@@ -15,8 +17,9 @@ class Context:
     def __init__(self, s: Settings):
         self.settings = s
         self.reglas: Reglas = load_reglas(s.reglas_path)
-        self.overrides_path = s.overrides_path or s.excel_path.parent / "reglas_novedades.json"
-        self.formaciones_db = s.formaciones_db or s.audit_db.parent / "formaciones.db"
+        self.overrides_path = s.overrides_file
+        self.formaciones_db = s.formaciones_file
+        self.syncer = None
         self.reglas.overrides = self.leer_overrides()
         self.repo = ExcelRepository(s.excel_path, self.reglas.hoja, s.backup_dir, s.max_backups,
                                     self.reglas.columnas_fecha, self.reglas.columnas_no_editables)
@@ -49,7 +52,7 @@ class Context:
         self.reglas.overrides = overrides
 
     def registros(self, hoy: date | None = None, reglas: Reglas | None = None) -> list[dict]:
-        hoy = hoy or date.today()
+        hoy = hoy or hoy_local()
         reglas = reglas or self.reglas
         snap = self.repo.snapshot()
         c = self.reglas.columnas

@@ -24,6 +24,11 @@ services:
         sync: false
       - key: OSOFTIC_CONSULTA_PASSWORD
         sync: false
+      # --- Respaldo permanente en un repositorio PRIVADO de GitHub (ver docs/DEPLOY.md, sección 4) ---
+      - key: OSOFTIC_GITHUB_TOKEN
+        sync: false                  # token con permiso Contents: Read and write SOLO sobre el repositorio de datos
+      - key: OSOFTIC_GITHUB_REPO
+        sync: false                  # p. ej. keilor9703/osoftic-datos  (PRIVADO)
       - key: OSOFTIC_CORS_ORIGINS
         sync: false                  # URL de Vercel, p. ej. https://osoftic.vercel.app
 

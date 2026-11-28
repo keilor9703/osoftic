@@ -45,6 +45,7 @@ class Reglas:
     aptitud_excluyente: set
     partes: dict
     jerarquia: dict = field(default_factory=dict)
+    fin_exclusivo: bool = True   # la fecha de presentación ya es día disponible
     overrides: dict = field(default_factory=dict)   # texto normalizado -> {texto, tipo, efecto} (editable desde la app)
 
     # --- jerarquía ----------------------------------------------------------
@@ -107,6 +108,7 @@ def load_reglas(path: Path) -> Reglas:
         reglas_novedad=reglas, efecto_defecto=nov.get("efecto_por_defecto", "excluye"),
         vencidas_no_excluyen=nov.get("vencidas_no_excluyen", True),
         dias_proximas=nov.get("dias_proximas_a_vencer", 7),
+        fin_exclusivo=nov.get("presentacion_es_dia_disponible", True),
         aptitud_excluyente={norm(a) for a in raw.get("aptitud_excluyente", [])},
         partes={p["id"]: p for p in raw["partes"]},
         jerarquia={norm(g): i for i, g in enumerate(raw.get("jerarquia", []))},

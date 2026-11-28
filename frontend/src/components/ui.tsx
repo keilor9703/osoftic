@@ -24,7 +24,7 @@ export function EstadoChip({ n }: { n: Novedad; disponible?: boolean }) {
   else if (n.estado === 'programada') { label = `Programada · inicia en ${n.dias_para_inicio} d`; color = C.blue; tip = 'Aún no inicia: hoy cuenta como disponible y no como novedad' }
   else if (n.estado === 'vencida') { label = 'Novedad vencida'; color = C.slate; tip = 'La fecha de fin ya pasó: cuenta como disponible. Finalice o actualice la novedad.' }
   else if (n.efecto === 'no_excluye') { label = 'Disponible · con novedad'; color = C.blue; tip = 'Novedad administrativa que NO excluye: cuenta en la fuerza disponible' }
-  else if (n.estado === 'por_vencer') { label = 'No disponible · por vencer'; color = C.amber; tip = 'Novedad que excluye de la fuerza disponible; termina pronto' }
+  else if (n.estado === 'por_vencer') { label = 'No disponible · termina pronto'; color = C.amber; tip = 'Novedad que excluye de la fuerza disponible; el funcionario se presenta en pocos días' }
   else { label = 'No disponible'; color = C.red; tip = 'Novedad que excluye de la fuerza disponible' }
   return <Chip size="small" label={label} title={tip} sx={{ bgcolor: alpha(color, 0.16), color, filter: 'saturate(1.2) brightness(1.05)', fontWeight: 600 }} />
 }

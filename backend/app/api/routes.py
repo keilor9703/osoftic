@@ -107,8 +107,8 @@ class EditIn(BaseModel):
 
 
 @router.patch("/personal/{id_}", tags=["personal"])
-def personal_patch(id_: str, body: EditIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("editar"))):
-    return personal.actualizar(ctx, id_, body.version, body.cambios, user["username"])
+def personal_patch(id_: str, body: EditIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("editar"))):
+    return personal.actualizar(ctx, id_, body.version, body.cambios, user["username"], hoy=hoy)
 
 
 # ------------------------------------------------------------ novedades
@@ -131,10 +131,10 @@ def novedades_list(tipo: str | None = None, estado: str | None = Query(None, des
 
 
 @router.put("/novedades/{id_}", tags=["novedades"])
-def novedad_guardar(id_: str, body: NovedadIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
+def novedad_guardar(id_: str, body: NovedadIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
     existente = ctx.obtener(id_)["novedad"]["texto"]
     return nov.guardar(ctx, id_, body.version, user["username"], texto=body.texto, inicio=body.inicio, dias=body.dias,
-                       fin=body.fin, accion="novedad_modificada" if existente else "novedad_registrada")
+                       fin=body.fin, accion="novedad_modificada" if existente else "novedad_registrada", hoy=hoy)
 
 
 class FinalizarIn(BaseModel):
@@ -142,8 +142,8 @@ class FinalizarIn(BaseModel):
 
 
 @router.post("/novedades/{id_}/finalizar", tags=["novedades"])
-def novedad_finalizar(id_: str, body: FinalizarIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
-    return nov.finalizar(ctx, id_, body.version, user["username"])
+def novedad_finalizar(id_: str, body: FinalizarIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
+    return nov.finalizar(ctx, id_, body.version, user["username"], hoy)
 
 
 @router.get("/novedades-catalogo", tags=["novedades"])
@@ -256,7 +256,7 @@ class AdicionIn(BaseModel):
 
 @router.get("/formaciones", tags=["formaciones"])
 def formaciones_list(ctx: Context = Depends(get_ctx), user=Depends(current_user)):
-    return fm.repo(ctx).listar()
+    return fm.listar(ctx)
 
 
 @router.post("/formaciones", tags=["formaciones"])

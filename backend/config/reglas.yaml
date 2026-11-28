@@ -62,6 +62,8 @@ novedades:
     - { id: ADMINISTRATIVA, nombre: Administrativa (sigue en servicio), color: "#5b7a99" }
     - { id: SIN_CLASIFICAR, nombre: Sin clasificar, color: "#9aa5b1" }
   reglas:
+    # Novedades de asistencia: se registran pero NO sacan a la persona de la formación/fuerza disponible
+    - { patron: "LLEGADA TARDE|LLEGO TARDE|NO LLEGO|NO ASISTIO|INASISTENCIA|AUSENTE", tipo: ADMINISTRATIVA, efecto: no_excluye }
     - { patron: "GESTACION.*TRABAJO EN CASA", tipo: ADMINISTRATIVA, efecto: no_excluye }
     - { patron: "GESTACION.*VACACIONES",      tipo: VACACIONES,     efecto: excluye }
     - { patron: "^COMISION .* A GUSOF",       tipo: ADMINISTRATIVA, efecto: no_excluye }  # personal de otra unidad comisionado a OFTIC
@@ -76,6 +78,11 @@ novedades:
   # Una novedad con fecha de fin (PRESENTACIÓN) anterior a la fecha de
   # consulta se considera VENCIDA: no excluye, pero se alerta para que el
   # Oficial de Semana la cierre o actualice. Poner false para ignorarlo.
+  # La fecha de PRESENTACIÓN (= INICIO + DIAS) es el día en que el funcionario REGRESA: ya está disponible.
+  # La novedad cubre desde INICIO hasta el día anterior a PRESENTACIÓN (ej.: inicio 26/09, 30 días -> último día 25/10, se presenta 26/10).
+  # Poner false solo si en su institución la fecha de presentación aún cuenta como día de novedad.
+  presentacion_es_dia_disponible: true
+
   vencidas_no_excluyen: true
   dias_proximas_a_vencer: 7
 

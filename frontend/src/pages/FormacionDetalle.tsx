@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Autocomplete, Box, Button, Chip, InputAdornment, LinearProgress, Paper, Tab, Tabs, TextField, Typography } from '@mui/material'
+import { Alert, Autocomplete, Box, Button, Chip, IconButton, InputAdornment, Tooltip, LinearProgress, Paper, Tab, Tabs, TextField, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import SearchIcon from '@mui/icons-material/Search'
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
@@ -10,11 +10,14 @@ import { api, download, errMsg } from '../api'
 import { useAuth } from '../auth'
 import type { Funcionario, Parte } from '../types'
 import ParteDisplay from '../components/ParteDisplay'
+import NovedadDialog from '../components/NovedadDialog'
+import EventNoteIcon from '@mui/icons-material/EventNoteOutlined'
 import { ErrorBox } from '../components/ui'
 import { C } from '../theme'
 
 interface Persona { funcionario_id: string; nombre: string; grado: string; grupo: string | null; turno: string | null; novedad: string | null; origen: 'esperado' | 'con_novedad' | 'adicional'; presente: boolean; hora: string | null; marcado_por: string | null }
 interface Det {
+  congelada: boolean
   formacion: { id: number; nombre: string; fecha: string; estado: string; descripcion: string | null; filtros: Record<string, string[]> }
   resumen: { esperados: number; presentes_esperados: number; faltan: number; con_novedad: number; presentes_con_novedad: number; adicionales: number; presentes_total: number }
   partes: { esperado: Parte; presente: Parte; falta: Parte }; personas: Persona[]
@@ -31,6 +34,12 @@ export default function FormacionDetalle() {
   const [err, setErr] = useState('')
   const [opts, setOpts] = useState<Funcionario[]>([])
   const ocupado = useRef(false)
+  const [nov, setNov] = useState<Funcionario | null>(null)
+  const [usados, setUsados] = useState<string[]>([])
+  useEffect(() => { api.get('/novedades-catalogo').then((r) => setUsados(r.data.usados)).catch(() => {}) }, [])
+  const abrirNovedad = async (p: Persona) => {
+    try { setNov((await api.get(`/personal/${encodeURIComponent(p.funcionario_id)}`, { params: { fecha: d?.formacion.fecha } })).data) } catch (e) { setErr(errMsg(e)) }
+  }
 
   const cargar = useCallback(() => {
     if (ocupado.current) return
@@ -64,6 +73,9 @@ export default function FormacionDetalle() {
   return (
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)' }}>
       <ErrorBox msg={err} />
+      {d.congelada
+        ? <Alert severity="info" variant="outlined">Formación cerrada: el resultado quedó fijo y ya no cambia con el personal. Reábrala para volver a calcularla con los datos actuales.</Alert>
+        : <Alert severity="success" variant="outlined" sx={{ py: 0 }}>En vivo: la lista se recalcula sola con el personal y las novedades vigentes el {f.fecha.split('-').reverse().join('/')}. Quien reciba una novedad que lo excluye pasa a «Con novedad»; las marcas de llegada se conservan.</Alert>}
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button startIcon={<ArrowBackIcon />} onClick={() => nav('/formaciones')}>Formaciones</Button>
         <Box sx={{ flex: 1, minWidth: 200 }}>
@@ -124,13 +136,15 @@ export default function FormacionDetalle() {
               <Typography sx={{ fontWeight: 600 }} noWrap>{p.nombre}</Typography>
               <Typography color="text.secondary" sx={{ fontSize: 12.5 }}>{p.grupo ?? 'sin grupo'} · turno {p.turno ?? '—'}</Typography>
             </Box>
-            {p.origen === 'con_novedad' && <Chip size="small" color="error" variant="outlined" label={p.novedad ?? 'con novedad'} />}
+            {p.novedad && <Chip size="small" color={p.origen === 'con_novedad' ? 'error' : 'warning'} variant="outlined" label={p.novedad} />}
             {p.origen === 'adicional' && <Chip size="small" color="info" variant="outlined" label="Adicional" />}
             {p.presente && <Typography sx={{ fontSize: 12, color: 'text.secondary', minWidth: 90, textAlign: 'right' }}>{hora(p.hora)} · {p.marcado_por}</Typography>}
+            {can('novedades') && abierta && <Tooltip title="Registrar novedad a este funcionario"><IconButton size="small" onClick={(e) => { e.stopPropagation(); abrirNovedad(p) }}><EventNoteIcon fontSize="small" /></IconButton></Tooltip>}
           </Paper>
         ))}
         {!lista.length && <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>{tab === 'faltan' && !q ? '¡Todos los esperados ya llegaron!' : 'Sin resultados'}</Typography>}
       </Box>
+      <NovedadDialog open={!!nov} funcionario={nov} usados={usados} inicioDefault={f.fecha} onClose={() => setNov(null)} onSaved={() => { setNov(null); cargar() }} />
     </Box>
   )
 }

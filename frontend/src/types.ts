@@ -1,7 +1,7 @@
 export interface Novedad {
   texto: string | null; tipo: string | null; efecto: string | null
   estado: 'vigente' | 'por_vencer' | 'vencida' | 'programada' | null
-  inicio: string | null; dias: number | null; fin: string | null; dias_restantes: number | null; dias_para_inicio: number | null; vigente: boolean
+  inicio: string | null; dias: number | null; fin: string | null; ultimo_dia: string | null; dias_restantes: number | null; dias_para_inicio: number | null; vigente: boolean
 }
 export interface Funcionario {
   id: string; _row: number; version: string

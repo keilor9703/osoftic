@@ -32,7 +32,7 @@ export default function Novedades() {
 
   const finalizar = async () => {
     if (!fin) return
-    try { await api.post(`/novedades/${encodeURIComponent(fin.id)}/finalizar`, { version: fin.version }); setMsg(`Novedad de ${fin.datos['APELLIDOS Y NOMBRES']} finalizada`); setFin(null); cargar() }
+    try { await api.post(`/novedades/${encodeURIComponent(fin.id)}/finalizar`, { version: fin.version }, { params: { fecha } }); setMsg(`Novedad de ${fin.datos['APELLIDOS Y NOMBRES']} finalizada`); setFin(null); cargar() }
     catch (e) { setErr(isConflict(e) ? 'El registro cambió. Recargue la lista.' : errMsg(e)); setFin(null); cargar() }
   }
 
@@ -61,7 +61,7 @@ export default function Novedades() {
           <Table size="small" stickyHeader>
             <TableHead><TableRow>
               <TableCell>Grado</TableCell><TableCell>Funcionario</TableCell><TableCell>Grupo</TableCell><TableCell>Novedad</TableCell><TableCell>Tipo</TableCell>
-              <TableCell>Inicio</TableCell><TableCell align="right">Días</TableCell><TableCell>Fin / presentación</TableCell><TableCell>Estado</TableCell>{puede && <TableCell align="right">Acciones</TableCell>}
+              <TableCell>Inicio</TableCell><TableCell align="right">Días</TableCell><TableCell>Último día</TableCell><TableCell>Se presenta</TableCell><TableCell>Estado</TableCell>{puede && <TableCell align="right">Acciones</TableCell>}
             </TableRow></TableHead>
             <TableBody>
               {items.map((f) => (
@@ -69,7 +69,8 @@ export default function Novedades() {
                   <TableCell sx={{ fontWeight: 700 }}>{f.datos['GR']}</TableCell><TableCell>{f.datos['APELLIDOS Y NOMBRES']}</TableCell><TableCell>{f.datos['GRUPO'] ?? '—'}</TableCell>
                   <TableCell>{f.novedad.texto}</TableCell><TableCell>{f.novedad.tipo}</TableCell>
                   <TableCell>{fmtFecha(f.novedad.inicio)}</TableCell><TableCell align="right">{f.novedad.dias ?? '—'}</TableCell>
-                  <TableCell>{fmtFecha(f.novedad.fin)}{f.novedad.dias_para_inicio != null ? <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary' }}> · inicia en {f.novedad.dias_para_inicio} d</Typography> : null}{f.novedad.dias_restantes != null && f.novedad.dias_restantes >= 0 ? <Typography component="span" sx={{ fontSize: 11, color: 'text.secondary' }}> · faltan {f.novedad.dias_restantes} d</Typography> : null}</TableCell>
+                  <TableCell>{fmtFecha(f.novedad.ultimo_dia)}</TableCell>
+                  <TableCell>{fmtFecha(f.novedad.fin)}{f.novedad.dias_para_inicio != null ? <Typography component="div" sx={{ fontSize: 11, color: 'text.secondary' }}>inicia en {f.novedad.dias_para_inicio} d</Typography> : f.novedad.dias_restantes != null && f.novedad.dias_restantes > 0 ? <Typography component="div" sx={{ fontSize: 11, color: 'text.secondary' }}>en {f.novedad.dias_restantes} d</Typography> : null}</TableCell>
                   <TableCell><EstadoChip n={f.novedad} disponible={f.disponible} /></TableCell>
                   {puede && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title="Modificar"><IconButton size="small" onClick={() => setDlg({ open: true, f })}><EditIcon fontSize="small" /></IconButton></Tooltip>
@@ -77,7 +78,7 @@ export default function Novedades() {
                   </TableCell>}
                 </TableRow>
               ))}
-              {!items.length && <TableRow><TableCell colSpan={10} align="center" sx={{ py: 6, color: 'text.secondary' }}>No hay novedades con este filtro</TableCell></TableRow>}
+              {!items.length && <TableRow><TableCell colSpan={11} align="center" sx={{ py: 6, color: 'text.secondary' }}>No hay novedades con este filtro</TableCell></TableRow>}
             </TableBody>
           </Table>
         </TableContainer>

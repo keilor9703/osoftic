@@ -5,7 +5,7 @@ import type { User } from './types'
 
 interface Ctx {
   user: User | null; ready: boolean; can: (p: string) => boolean
-  fecha: string; setFecha: (f: string) => void
+  fecha: string; setFecha: (f: string) => void; esHoy: boolean; irAHoy: () => void
   login: (u: string, p: string) => Promise<void>; logout: () => void
 }
 const AuthCtx = createContext<Ctx>(null as unknown as Ctx)
@@ -15,7 +15,15 @@ export const hoyISO = () => new Date(Date.now() - new Date().getTimezoneOffset()
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [ready, setReady] = useState(false)
-  const [fecha, setFecha] = useState(hoyISO())
+  const [fecha, setFechaState] = useState(hoyISO())
+  const [hoy, setHoy] = useState(hoyISO())
+  const [auto, setAuto] = useState(true)   // sigue 'hoy' mientras el usuario no elija otra fecha
+  const setFecha = (f: string) => { setFechaState(f); setAuto(f === hoyISO()) }
+  const irAHoy = () => { setFechaState(hoyISO()); setAuto(true) }
+  useEffect(() => {
+    const t = setInterval(() => { const h = hoyISO(); setHoy(h); if (auto) setFechaState(h) }, 30000)   // cruza la medianoche sin recargar
+    return () => clearInterval(t)
+  }, [auto])
 
   useEffect(() => {
     if (!sessionStorage.getItem(TOKEN_KEY)) return setReady(true)
@@ -29,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
   const logout = () => { sessionStorage.removeItem(TOKEN_KEY); setUser(null) }
   const can = (p: string) => !!user?.permisos.includes(p)
-  return <AuthCtx.Provider value={{ user, ready, can, fecha, setFecha, login, logout }}>{children}</AuthCtx.Provider>
+  return <AuthCtx.Provider value={{ user, ready, can, fecha, setFecha, esHoy: fecha === hoy, irAHoy, login, logout }}>{children}</AuthCtx.Provider>
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {

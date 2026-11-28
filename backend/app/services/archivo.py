@@ -27,13 +27,14 @@ def nombre_descarga(ctx: Context) -> str:
 
 def estado(ctx: Context) -> dict:
     R = ctx.reglas
+    respaldo = ctx.syncer.estado() if getattr(ctx, "syncer", None) else {"activa": False, "error": None}
     if not ctx.repo.path.exists():
-        return {"cargado": False, "hoja": R.hoja}
+        return {"cargado": False, "hoja": R.hoja, "respaldo": respaldo}
     snap = ctx.repo.snapshot()
     c = R.columnas
     registros = sum(1 for _, r in snap["rows"] if r.get(c["nombre"]) is not None or r.get(c["grado"]) is not None)
     st = ctx.repo.path.stat()
-    return {"cargado": True, "hoja": R.hoja, "registros": registros, "columnas": len(snap["columns"]),
+    return {"cargado": True, "hoja": R.hoja, "respaldo": respaldo, "registros": registros, "columnas": len(snap["columns"]),
             "modificado": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec="seconds"),
             **{k: v for k, v in _leer_meta(ctx).items()}}
 

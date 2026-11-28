@@ -14,7 +14,7 @@ interface Props { f: Funcionario | null; columnas: string[]; onClose: () => void
 
 /** Detalle y edición de un funcionario con las columnas REALES del Excel. Solo se envían los campos modificados. */
 export default function FuncionarioDrawer({ f, columnas, onClose, onSaved }: Props) {
-  const { can } = useAuth()
+  const { can, fecha } = useAuth()
   const [vals, setVals] = useState<Record<string, string>>({})
   const [err, setErr] = useState(''); const [ok, setOk] = useState(''); const [busy, setBusy] = useState(false)
   const editable = can('editar')
@@ -32,7 +32,7 @@ export default function FuncionarioDrawer({ f, columnas, onClose, onSaved }: Pro
     setBusy(true); setErr(''); setOk('')
     try {
       const body = Object.fromEntries(cambios.map((c) => [c, vals[c] === '' ? null : vals[c]]))
-      const r = await api.patch(`/personal/${encodeURIComponent(f.id)}`, { version: f.version, cambios: body })
+      const r = await api.patch(`/personal/${encodeURIComponent(f.id)}`, { version: f.version, cambios: body }, { params: { fecha } })
       setOk(`${r.data.cambios} campo(s) actualizado(s) y registrados en auditoría`)
       onSaved(r.data.funcionario)
     } catch (e) { setErr(isConflict(e) ? 'Otro usuario modificó este registro. Cierre y reabra para ver la versión actual.' : errMsg(e)) }

@@ -4,6 +4,7 @@ import jwt
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ..core.clock import hoy as hoy_local
 from ..core.security import ROLE_PERMISSIONS, decode_token
 from ..services.context import Context
 
@@ -36,7 +37,7 @@ def require_permission(perm: str):
 
 def fecha_corte(fecha: str | None = Query(None, description="AAAA-MM-DD; por defecto hoy")) -> date:
     if not fecha:
-        return date.today()
+        return hoy_local()
     try:
         return datetime.fromisoformat(fecha).date()
     except ValueError:

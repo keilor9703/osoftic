@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Alert, Autocomplete, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material'
 import { api, errMsg, isConflict } from '../api'
+import { useAuth } from '../auth'
 import type { Funcionario } from '../types'
 import { fmtFecha } from './ui'
 
-const sumar = (ini: string, dias: number) => { const d = new Date(ini + 'T00:00:00'); d.setDate(d.getDate() + dias); return d.toISOString().slice(0, 10) }
+// aritmética de fechas en UTC puro: el resultado no depende de la zona horaria del navegador
+const sumar = (ini: string, dias: number) => { const [y, m, d] = ini.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10) }
 const NOMBRE = 'APELLIDOS Y NOMBRES'
 
-interface Props { open: boolean; onClose: () => void; onSaved: () => void; funcionario?: Funcionario | null; usados: string[] }
+interface Props { inicioDefault?: string; open: boolean; onClose: () => void; onSaved: () => void; funcionario?: Funcionario | null; usados: string[] }
 
 /** Registrar o modificar la novedad de un funcionario (acción explícita; recalcula partes al guardar). */
-export default function NovedadDialog({ open, onClose, onSaved, funcionario, usados }: Props) {
+export default function NovedadDialog({ open, onClose, onSaved, funcionario, usados, inicioDefault }: Props) {
+  const { fecha } = useAuth()
   const [f, setF] = useState<Funcionario | null>(funcionario ?? null)
   const [opts, setOpts] = useState<Funcionario[]>([])
   const [texto, setTexto] = useState(''); const [inicio, setInicio] = useState(''); const [dias, setDias] = useState('')
@@ -20,7 +23,7 @@ export default function NovedadDialog({ open, onClose, onSaved, funcionario, usa
     if (!open) return
     setF(funcionario ?? null); setErr('')
     const n = funcionario?.novedad
-    setTexto(n?.texto ?? ''); setInicio(n?.inicio ?? ''); setDias(n?.dias != null ? String(n.dias) : ''); setFin(n?.fin ?? '')
+    setTexto(n?.texto ?? ''); setInicio(n?.inicio ?? inicioDefault ?? ''); setDias(n?.dias != null ? String(n.dias) : ''); setFin(n?.fin ?? '')
   }, [open, funcionario])
 
   const calc = inicio && dias !== '' && !isNaN(+dias) ? sumar(inicio, +dias) : ''
@@ -32,7 +35,7 @@ export default function NovedadDialog({ open, onClose, onSaved, funcionario, usa
     if (!f) return setErr('Seleccione un funcionario')
     setBusy(true); setErr('')
     try {
-      await api.put(`/novedades/${encodeURIComponent(f.id)}`, { version: f.version, texto, inicio: inicio || null, dias: dias === '' ? null : +dias, fin: fin || null })
+      await api.put(`/novedades/${encodeURIComponent(f.id)}`, { version: f.version, texto, inicio: inicio || null, dias: dias === '' ? null : +dias, fin: fin || null }, { params: { fecha } })
       onSaved(); onClose()
     } catch (e) { setErr(isConflict(e) ? 'El registro cambió mientras lo editaba. Cierre y vuelva a abrirlo para ver la versión actual.' : errMsg(e)) }
     finally { setBusy(false) }
@@ -56,7 +59,9 @@ export default function NovedadDialog({ open, onClose, onSaved, funcionario, usa
           <TextField label="Días" type="number" value={dias} onChange={(e) => setDias(e.target.value)} inputProps={{ min: 0 }} />
           <TextField label="Presentación (fin)" type="date" value={fin} onChange={(e) => setFin(e.target.value)} InputLabelProps={{ shrink: true }} helperText={!fin && calc ? `Se guardará ${fmtFecha(calc)}` : ' '} />
         </Box>
-        {!finEf && <Typography variant="caption" color="text.secondary">Sin fecha de fin la novedad se considera vigente hasta que se finalice.</Typography>}
+        {finEf
+          ? <Alert severity="info" variant="outlined" sx={{ fontSize: 13 }}>Cuenta desde <b>{fmtFecha(inicio)}</b> hasta el <b>{fmtFecha(sumar(finEf, -1))}</b> (último día). El <b>{fmtFecha(finEf)}</b> el funcionario se presenta y ya figura disponible.</Alert>
+          : <Typography variant="caption" color="text.secondary">Sin fecha de fin la novedad se considera vigente hasta que se finalice.</Typography>}
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
         <Button onClick={onClose}>Cancelar</Button>

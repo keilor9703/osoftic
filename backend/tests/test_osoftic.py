@@ -263,7 +263,8 @@ def xlsx_bytes(tmp, mutar=None):
 
 
 def test_arranca_sin_archivo_y_pide_la_carga(vacio):
-    assert vacio.get("/api/archivo/estado").json() == {"cargado": False, "hoja": "OFTIC 2026"}
+    est = vacio.get("/api/archivo/estado").json()
+    assert est["cargado"] is False and est["hoja"] == "OFTIC 2026" and est["respaldo"]["activa"] is False
     r = vacio.get("/api/dashboard")
     assert r.status_code == 409 and r.json()["code"] == "sin_archivo"
 
@@ -475,3 +476,125 @@ def test_novedad_programada_no_cuenta_hasta_su_fecha_de_inicio(client):
     assert dia["novedad"]["estado"] == "por_vencer" and dia["disponible"] is False and dia["con_novedad"] is True
     fin = client.get("/api/personal?fecha=2026-10-16&q=ALFA").json()["items"][0]            # terminó el 15/10
     assert fin["novedad"]["estado"] == "vencida" and fin["disponible"] is True
+
+
+# ------------------------------------------------ PRECISIÓN DE FECHAS: intervalo [inicio, presentación)
+def _estado(client, fecha, q="ALFA"):
+    p = client.get(f"/api/personal?fecha={fecha}&q={q}").json()["items"][0]
+    return p["novedad"]["estado"], p["disponible"], p["con_novedad"], p["novedad"]
+
+
+def test_bordes_de_fecha_inicio_ultimo_dia_y_presentacion(client):
+    # vacaciones: inicio 10/10, 5 días -> último día 14/10, SE PRESENTA el 15/10
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "VACACIONES", "inicio": "2026-10-10", "dias": 5})
+    esperado = {
+        "2026-10-09": ("programada", True, False),     # el día antes: aún no inicia
+        "2026-10-10": ("por_vencer", False, True),     # primer día: ya excluye
+        "2026-10-14": ("por_vencer", False, True),     # ÚLTIMO día de la novedad: sigue excluyendo
+        "2026-10-15": ("vencida", True, False),        # día de PRESENTACIÓN: ya regresó, disponible
+        "2026-10-16": ("vencida", True, False),
+    }
+    for fecha, (est, disp, con) in esperado.items():
+        e, d, c, n = _estado(client, fecha)
+        assert (e, d, c) == (est, disp, con), (fecha, e, d, c)
+    n = _estado(client, "2026-10-12")[3]
+    assert n["inicio"] == "2026-10-10" and n["fin"] == "2026-10-15" and n["ultimo_dia"] == "2026-10-14" and n["dias_restantes"] == 3
+
+
+def test_novedad_de_un_dia(client):
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "PERMISO", "inicio": "2026-10-20", "dias": 1})
+    assert _estado(client, "2026-10-20")[:3] == ("por_vencer", False, True)    # solo ese día
+    assert _estado(client, "2026-10-21")[:3] == ("vencida", True, False)
+
+
+def test_vigencia_con_el_excel_del_cliente(client):
+    # caso del Excel real: vacaciones 26/09 de 30 días -> presentación 26/10 (BRAVO en el fixture)
+    assert _estado(client, "2026-10-25", "BRAVO")[1] is False       # 25/10 aún de vacaciones
+    assert _estado(client, "2026-10-26", "BRAVO")[1] is True        # 26/10 se presenta
+
+
+def test_la_edicion_responde_evaluada_en_la_fecha_de_corte_elegida(client):
+    p = client.get("/api/personal" + Q + "&q=ALFA").json()["items"][0]
+    r = client.put("/api/novedades/%s?fecha=2026-10-12" % p["id"], json={"version": p["version"], "texto": "PERMISO", "inicio": "2026-10-20", "dias": 2}).json()
+    assert r["funcionario"]["novedad"]["estado"] == "programada" and r["funcionario"]["disponible"] is True      # el 12/10 aún no inicia
+
+
+def test_hoy_usa_zona_horaria_de_colombia(monkeypatch):
+    from datetime import datetime, timezone
+    from app.core import clock
+    class F(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 28, 2, 30, tzinfo=timezone.utc).astimezone(tz)   # 02:30 UTC = 21:30 del 27/11 en Bogotá
+    monkeypatch.setattr(clock, "datetime", F)
+    assert clock.hoy().isoformat() == "2026-11-27"
+
+
+# ------------------------------------------------ FORMACIONES EN VIVO: se alimentan del personal y las novedades
+def _pers(client, q):
+    return client.get(f"/api/personal?fecha={HOY}&q={q}").json()["items"][0]
+
+
+def _form_b(client):
+    return client.post("/api/formaciones", json={"nombre": "Turno B", "fecha": HOY, "filtros": {"turno": ["B"]}}).json()["formacion"]["id"]
+
+
+def test_formacion_se_actualiza_al_registrar_una_novedad_que_excluye(client):
+    fid = _form_b(client)
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert d["resumen"]["esperados"] == 1 and d["resumen"]["faltan"] == 1                    # ECHO
+    p = _pers(client, "ECHO")
+    # el Oficial registra en Personal una novedad que SÍ excluye -> en la formación deja de esperarse
+    client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": "INCAPACIDAD TOTAL", "inicio": HOY, "dias": 3})
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert d["resumen"]["esperados"] == 0 and d["resumen"]["faltan"] == 0 and d["resumen"]["con_novedad"] == 3
+    echo = next(x for x in d["personas"] if x["nombre"] == "ECHO CINCO")
+    assert echo["origen"] == "con_novedad" and echo["novedad"] == "INCAPACIDAD TOTAL"
+
+
+def test_formacion_novedad_de_asistencia_no_saca_a_la_persona(client):
+    fid = _form_b(client)
+    p = _pers(client, "ECHO")
+    client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": "LLEGADA TARDE", "inicio": HOY, "dias": 1})
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert d["resumen"]["esperados"] == 1 and d["resumen"]["faltan"] == 1                    # sigue esperado y faltando
+    assert next(x for x in d["personas"] if x["nombre"] == "ECHO CINCO")["novedad"] == "LLEGADA TARDE"
+
+
+def test_formacion_toma_cambios_de_turno_del_personal(client):
+    fid = _form_b(client)
+    p = _pers(client, "ALFA")                                                                # turno A
+    client.patch(f"/api/personal/{p['id']}?fecha={HOY}", json={"version": p["version"], "cambios": {"T. DESCANSO": "B"}})
+    assert client.get(f"/api/formaciones/{fid}").json()["resumen"]["esperados"] == 2          # ALFA entra solo
+    client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1001", "presente": True})
+    p = _pers(client, "ALFA")
+    client.patch(f"/api/personal/{p['id']}?fecha={HOY}", json={"version": p["version"], "cambios": {"T. DESCANSO": "A"}})
+    d = client.get(f"/api/formaciones/{fid}").json()                                         # ya no es del turno B pero llegó
+    alfa = next(x for x in d["personas"] if x["nombre"] == "ALFA UNO")
+    assert alfa["presente"] and alfa["origen"] == "adicional" and d["resumen"]["esperados"] == 1
+
+
+def test_formacion_cerrada_queda_fija_y_al_reabrir_vuelve_a_ser_viva(client):
+    fid = _form_b(client)
+    client.post(f"/api/formaciones/{fid}/marcar", json={"funcionario_id": "1005", "presente": True})
+    cerrada = client.post(f"/api/formaciones/{fid}/cerrar").json()
+    assert cerrada["congelada"] is True and cerrada["resumen"]["presentes_esperados"] == 1
+    p = _pers(client, "ECHO")
+    client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": "INCAPACIDAD TOTAL", "inicio": HOY, "dias": 3})
+    d = client.get(f"/api/formaciones/{fid}").json()
+    assert d["congelada"] and d["resumen"]["esperados"] == 1                                  # el resultado cerrado no cambia
+    d = client.post(f"/api/formaciones/{fid}/reabrir").json()
+    assert d["congelada"] is False and d["resumen"]["esperados"] == 0                         # vuelve a leer el personal actual
+    assert next(x for x in d["personas"] if x["nombre"] == "ECHO CINCO")["presente"] is True  # la marca de llegada se conserva
+
+
+def test_novedad_que_inicia_el_dia_de_la_formacion_cuenta_ese_dia_y_no_antes(client):
+    # permiso del 10 al 11/10 (2 días): la formación del 09/10 espera a ECHO; la del 10/10 no
+    p = _pers(client, "ECHO")
+    client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": "PERMISO", "inicio": "2026-10-10", "dias": 2})
+    a = client.post("/api/formaciones", json={"nombre": "9/10", "fecha": "2026-10-09", "filtros": {"turno": ["B"]}}).json()
+    b = client.post("/api/formaciones", json={"nombre": "10/10", "fecha": "2026-10-10", "filtros": {"turno": ["B"]}}).json()
+    c = client.post("/api/formaciones", json={"nombre": "12/10", "fecha": "2026-10-12", "filtros": {"turno": ["B"]}}).json()
+    assert [x["resumen"]["esperados"] for x in (a, b, c)] == [1, 0, 1]                         # 12/10 = día de presentación: regresó

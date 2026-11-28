@@ -11,6 +11,7 @@ import { C } from '../theme'
 interface Estado {
   cargado: boolean; hoja: string; registros?: number; columnas?: number; modificado?: string
   nombre_original?: string; cargado_por?: string; cargado_en?: string; avisos?: string[]
+  respaldo?: { activa: boolean; ultima_sincronizacion: string | null; error: string | null; restaurados: string[] }
 }
 
 export default function Archivo() {
@@ -48,6 +49,15 @@ export default function Archivo() {
           {puede ? 'Aún no hay un Excel cargado. Suba el archivo del personal para comenzar.' : 'Aún no hay un Excel cargado. Solicite a un administrador u Oficial de Semana que lo suba.'}
         </Alert>
       )}
+      {est.respaldo && (est.respaldo.activa
+        ? <Alert severity={est.respaldo.error ? 'warning' : 'success'} variant="outlined">
+            <b>Respaldo permanente activo.</b> Excel, formaciones, reglas y auditoría se guardan en un repositorio privado y se recuperan solos si Render se reinicia.
+            {est.respaldo.error ? ` Último intento con error: ${est.respaldo.error}` : est.respaldo.ultima_sincronizacion ? ` Última sincronización: ${fmt(est.respaldo.ultima_sincronizacion)}.` : ''}
+            {est.respaldo.restaurados.length > 0 && ` Al arrancar se recuperó: ${est.respaldo.restaurados.join(', ')}.`}
+          </Alert>
+        : <Alert severity="warning" variant="outlined">
+            <b>Sin respaldo permanente.</b> {est.respaldo.error ?? 'Los datos viven solo en el disco del servidor, que en Render gratis se borra al reiniciar o dormirse.'} Configure el repositorio de datos (ver docs/DEPLOY.md).
+          </Alert>)}
       {est.cargado && (
         <Paper variant="outlined" sx={{ p: 2.5, borderColor: 'divider' }}>
           <Typography sx={{ fontWeight: 700, color: 'primary.main', mb: 1 }}>Archivo de trabajo actual</Typography>
