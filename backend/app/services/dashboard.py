@@ -46,7 +46,8 @@ def construir(ctx: Context, registros: list[dict], hoy: date) -> dict:
 
     hist = ctx.audit.cambios_novedad_por_dia(c["novedad"])
     return {
-        "fecha_corte": hoy.isoformat(),
+        "fecha_corte": hoy.date().isoformat() if hasattr(hoy, "hour") else hoy.isoformat(),
+        "hora_corte": hoy.strftime("%H:%M") if hasattr(hoy, "hour") else "00:00",
         "kpis": {
             "fuerza_efectiva": n, "fuerza_disponible": nd, "con_novedad": nn,
             "fuera_de_disponibilidad": n - nd,

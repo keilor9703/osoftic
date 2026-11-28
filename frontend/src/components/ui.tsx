@@ -31,4 +31,9 @@ export function EstadoChip({ n }: { n: Novedad; disponible?: boolean }) {
 
 export const ErrorBox = ({ msg }: { msg: string }) => (msg ? <Alert severity="error" sx={{ mb: 2 }}>{msg}</Alert> : null)
 
-export const fmtFecha = (s?: string | null) => (s ? s.split('-').reverse().join('/') : '—')
+/** '2026-11-28' -> '28/11/2026'; '2026-11-28T07:00' -> '28/11/2026 07:00' */
+export const fmtFecha = (s?: string | null) => {
+  if (!s) return '—'
+  const [d, h] = s.split('T')
+  return d.split('-').reverse().join('/') + (h ? ` ${h.slice(0, 5)}` : '')
+}

@@ -8,7 +8,7 @@ import type { Facetas } from '../types'
 import { ErrorBox } from '../components/ui'
 import { C } from '../theme'
 
-interface Fm { id: number; nombre: string; fecha: string; estado: string; esperados: number; presentes_esperados: number; presentes: number; creada_por: string }
+interface Fm { id: number; nombre: string; fecha: string; hora?: string; estado: string; esperados: number; presentes_esperados: number; presentes: number; creada_por: string }
 const CAMPOS: [string, string][] = [['categoria', 'Categoría'], ['grado', 'Grado'], ['grupo', 'Grupo'], ['turno', 'Turno de descanso'], ['aptitud', 'Aptitud']]
 
 export default function Formaciones() {
@@ -17,7 +17,7 @@ export default function Formaciones() {
   const [lista, setLista] = useState<Fm[]>([])
   const [fac, setFac] = useState<Facetas | null>(null)
   const [open, setOpen] = useState(false)
-  const [nombre, setNombre] = useState(''); const [fecha, setFecha] = useState(hoyISO()); const [desc, setDesc] = useState('')
+  const [nombre, setNombre] = useState(''); const [fecha, setFecha] = useState(hoyISO()); const [hora, setHora] = useState(() => new Date().toTimeString().slice(0, 5)); const [desc, setDesc] = useState('')
   const [filtros, setFiltros] = useState<Record<string, string[]>>({})
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
 
@@ -28,7 +28,7 @@ export default function Formaciones() {
 
   const crear = async () => {
     setBusy(true); setErr('')
-    try { const r = await api.post('/formaciones', { nombre, fecha, descripcion: desc || null, filtros }); nav(`/formaciones/${r.data.formacion.id}`) }
+    try { const r = await api.post('/formaciones', { nombre, fecha, hora, descripcion: desc || null, filtros }); nav(`/formaciones/${r.data.formacion.id}`) }
     catch (e) { setErr(errMsg(e)) } finally { setBusy(false) }
   }
   const opts = (k: string) => (fac?.[k as 'grado'] ?? []).map((o) => o.valor)
@@ -49,7 +49,7 @@ export default function Formaciones() {
               {lista.map((f) => (
                 <TableRow key={f.id} hover sx={{ cursor: 'pointer' }} onClick={() => nav(`/formaciones/${f.id}`)}>
                   <TableCell sx={{ fontWeight: 600 }}>{f.nombre}</TableCell>
-                  <TableCell>{f.fecha.split('-').reverse().join('/')}</TableCell>
+                  <TableCell>{f.fecha.split('-').reverse().join('/')} {f.hora ?? ''}</TableCell>
                   <TableCell><Chip size="small" label={f.estado === 'abierta' ? 'En curso' : 'Cerrada'} color={f.estado === 'abierta' ? 'success' : 'default'} /></TableCell>
                   <TableCell><Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <LinearProgress variant="determinate" value={f.esperados ? (100 * f.presentes_esperados) / f.esperados : 0} sx={{ flex: 1, height: 8, borderRadius: 4 }} />
@@ -69,8 +69,11 @@ export default function Formaciones() {
         <DialogContent sx={{ display: 'grid', gap: 2, pt: '10px !important' }}>
           <ErrorBox msg={err} />
           <TextField label="Nombre de la actividad" placeholder="Formación sábado — turno B" value={nombre} onChange={(e) => setNombre(e.target.value)} autoFocus />
-          <TextField label="Fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} InputLabelProps={{ shrink: true }}
-            helperText="Las novedades se evalúan en esta fecha: quien regrese antes de ese día figura como esperado." />
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1.6fr 1fr' }}>
+            <TextField label="Fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} InputLabelProps={{ shrink: true }} />
+            <TextField label="Hora de la formación" type="time" value={hora} onChange={(e) => setHora(e.target.value)} InputLabelProps={{ shrink: true }} />
+          </Box>
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, mt: -1 }}>Las novedades se evalúan a esa fecha y hora: un permiso de 07:00 a 17:00 excluye a quien tiene una formación a las 10:00, pero no a las 18:00. Quien regrese antes figura como esperado.</Typography>
           <TextField label="Descripción (opcional)" value={desc} onChange={(e) => setDesc(e.target.value)} />
           <Typography sx={{ fontWeight: 600, fontSize: 14 }}>¿Quiénes forman? (los filtros se combinan; vacío = toda la oficina)</Typography>
           {CAMPOS.map(([k, l]) => (

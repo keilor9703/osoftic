@@ -11,7 +11,7 @@ from pathlib import Path
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS formaciones (
   id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, fecha TEXT NOT NULL, descripcion TEXT,
-  estado TEXT NOT NULL DEFAULT 'abierta', filtros TEXT, creada_por TEXT, creada_en TEXT, cerrada_en TEXT, snapshot TEXT);
+  estado TEXT NOT NULL DEFAULT 'abierta', filtros TEXT, creada_por TEXT, creada_en TEXT, cerrada_en TEXT, snapshot TEXT, hora TEXT NOT NULL DEFAULT '00:00');
 CREATE TABLE IF NOT EXISTS formacion_marcas (
   formacion_id INTEGER NOT NULL, funcionario_id TEXT NOT NULL, presente INTEGER NOT NULL DEFAULT 1,
   hora TEXT, marcado_por TEXT, PRIMARY KEY (formacion_id, funcionario_id));
@@ -35,6 +35,8 @@ class FormacionRepository:
             cols = {r["name"] for r in c.execute("PRAGMA table_info(formaciones)")}
             if "snapshot" not in cols:
                 c.execute("ALTER TABLE formaciones ADD COLUMN snapshot TEXT")
+            if "hora" not in cols:
+                c.execute("ALTER TABLE formaciones ADD COLUMN hora TEXT NOT NULL DEFAULT '00:00'")
             # migración desde la versión que congelaba la lista
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='formacion_personas'").fetchone():
                 c.execute("INSERT OR IGNORE INTO formacion_marcas SELECT formacion_id, funcionario_id, 1, hora, marcado_por FROM formacion_personas WHERE presente=1")
@@ -46,10 +48,14 @@ class FormacionRepository:
         c.row_factory = sqlite3.Row
         return c
 
-    def crear(self, nombre, fecha, descripcion, filtros_json, usuario) -> int:
+    def crear(self, nombre, fecha, hora, descripcion, filtros_json, usuario) -> int:
         with self._lock, self._c() as c:
-            return c.execute("INSERT INTO formaciones(nombre,fecha,descripcion,filtros,creada_por,creada_en) VALUES (?,?,?,?,?,?)",
-                             (nombre, fecha, descripcion, filtros_json, usuario, ahora())).lastrowid
+            return c.execute("INSERT INTO formaciones(nombre,fecha,hora,descripcion,filtros,creada_por,creada_en) VALUES (?,?,?,?,?,?,?)",
+                             (nombre, fecha, hora, descripcion, filtros_json, usuario, ahora())).lastrowid
+
+    def instante(self, fid, fecha, hora):
+        with self._lock, self._c() as c:
+            c.execute("UPDATE formaciones SET fecha=?, hora=? WHERE id=?", (fecha, hora, fid))
 
     def todas(self):
         with self._c() as c:

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
@@ -72,7 +72,7 @@ async def archivo_subir(file: UploadFile = File(...), ctx: Context = Depends(get
 
 # ------------------------------------------------------------ dashboard
 @router.get("/dashboard", tags=["dashboard"])
-def dashboard(hoy: date = Depends(fecha_corte), f: flt.Filtros = Depends(filtros_dep),
+def dashboard(hoy: datetime = Depends(fecha_corte), f: flt.Filtros = Depends(filtros_dep),
               ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     todos = ctx.registros(hoy)
     sel = flt.aplicar(todos, f, ctx.reglas)
@@ -86,18 +86,18 @@ def dashboard(hoy: date = Depends(fecha_corte), f: flt.Filtros = Depends(filtros
 def personal_list(f: flt.Filtros = Depends(filtros_dep), inactivos: str = Query("no", pattern="^(no|solo|todos)$"), sort: str | None = None,
                   order: str = Query("asc", pattern="^(asc|desc)$"),
                   page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=500),
-                  hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+                  hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     sel = flt.aplicar(ctx.registros(hoy, inactivos=inactivos), f, ctx.reglas)
     return personal.listar(ctx, sel, sort=sort, order=order, page=page, size=size)
 
 
 @router.get("/personal/facetas", tags=["personal"])
-def personal_facetas(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+def personal_facetas(hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     return personal.facetas(ctx, ctx.registros(hoy))
 
 
 @router.get("/personal/{id_}", tags=["personal"])
-def personal_get(id_: str, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+def personal_get(id_: str, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     return ctx.obtener(id_, hoy)
 
 
@@ -110,18 +110,18 @@ class BajaIn(BaseModel):
 
 
 @router.post("/personal", tags=["personal"])
-def personal_crear(body: AltaIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
+def personal_crear(body: AltaIn, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
     """Agrega un funcionario al Excel (acción explícita; no cambia las columnas)."""
     return personal.crear(ctx, body.datos, user["username"], hoy)
 
 
 @router.post("/personal/{id_}/desactivar", tags=["personal"])
-def personal_desactivar(id_: str, body: BajaIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
+def personal_desactivar(id_: str, body: BajaIn, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
     return personal.desactivar(ctx, id_, body.motivo, user["username"], hoy)
 
 
 @router.post("/personal/{id_}/reactivar", tags=["personal"])
-def personal_reactivar(id_: str, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
+def personal_reactivar(id_: str, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("personal"))):
     return personal.reactivar(ctx, id_, user["username"], hoy)
 
 
@@ -137,7 +137,7 @@ class EditIn(BaseModel):
 
 
 @router.patch("/personal/{id_}", tags=["personal"])
-def personal_patch(id_: str, body: EditIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("editar"))):
+def personal_patch(id_: str, body: EditIn, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("editar"))):
     return personal.actualizar(ctx, id_, body.version, body.cambios, user["username"], hoy=hoy)
 
 
@@ -152,7 +152,7 @@ class NovedadIn(BaseModel):
 
 @router.get("/novedades", tags=["novedades"])
 def novedades_list(tipo: str | None = None, estado: str | None = Query(None, description="activas|vigente|por_vencer|vencida"),
-                   q: str | None = None, sort: str = "jerarquia", order: str = "asc", hoy: date = Depends(fecha_corte),
+                   q: str | None = None, sort: str = "jerarquia", order: str = "asc", hoy: datetime = Depends(fecha_corte),
                    f: flt.Filtros = Depends(filtros_dep), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     f.q = None  # aquí 'q' busca por nombre o texto de novedad (lo resuelve nov.listar)
     f.valores.pop("novedad_tipo", None); f.valores.pop("estado_novedad", None)  # los gestionan 'tipo' y 'estado'
@@ -161,7 +161,7 @@ def novedades_list(tipo: str | None = None, estado: str | None = Query(None, des
 
 
 @router.put("/novedades/{id_}", tags=["novedades"])
-def novedad_guardar(id_: str, body: NovedadIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
+def novedad_guardar(id_: str, body: NovedadIn, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
     existente = ctx.obtener(id_)["novedad"]["texto"]
     return nov.guardar(ctx, id_, body.version, user["username"], texto=body.texto, inicio=body.inicio, dias=body.dias,
                        fin=body.fin, accion="novedad_modificada" if existente else "novedad_registrada", hoy=hoy)
@@ -172,7 +172,7 @@ class FinalizarIn(BaseModel):
 
 
 @router.post("/novedades/{id_}/finalizar", tags=["novedades"])
-def novedad_finalizar(id_: str, body: FinalizarIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
+def novedad_finalizar(id_: str, body: FinalizarIn, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("novedades"))):
     return nov.finalizar(ctx, id_, body.version, user["username"], hoy)
 
 
@@ -191,7 +191,7 @@ def partes_criterios(ctx: Context = Depends(get_ctx), user=Depends(current_user)
 
 
 @router.get("/partes/{criterio}", tags=["partes"])
-def partes_consultar(criterio: str, valor: str | None = None, hoy: date = Depends(fecha_corte),
+def partes_consultar(criterio: str, valor: str | None = None, hoy: datetime = Depends(fecha_corte),
                      f: flt.Filtros = Depends(filtros_dep), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     """Parte de un criterio combinado con filtros adicionales (Y entre campos, O dentro de un campo)."""
     sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
@@ -216,12 +216,12 @@ def export_excel(bg: BackgroundTasks, ctx: Context = Depends(get_ctx), user=Depe
 
 
 @router.get("/export/parte/{criterio}", tags=["exportacion"])
-def export_parte(criterio: str, valor: str | None = None, hoy: date = Depends(fecha_corte),
+def export_parte(criterio: str, valor: str | None = None, hoy: datetime = Depends(fecha_corte),
                  f: flt.Filtros = Depends(filtros_dep), ctx: Context = Depends(get_ctx), user=Depends(require_permission("exportar"))):
     sel = flt.aplicar(ctx.registros(hoy), f, ctx.reglas)
     res = partes.consultar(sel, ctx.reglas, criterio, valor)
     extra = "; ".join(f"{k}: {','.join(map(str, v)) if isinstance(v, list) else v}" for k, v in f.activos().items())
-    titulo = res["criterio"]["nombre"] + (f" - {valor}" if valor else "") + (f" [{extra}]" if extra else "") + f" ({hoy.isoformat()})"
+    titulo = res["criterio"]["nombre"] + (f" - {valor}" if valor else "") + (f" [{extra}]" if extra else "") + f" ({hoy.strftime('%Y-%m-%d %H:%M')})"
     data = exp.listado_xlsx(ctx, titulo, res["parte"], res["funcionarios"])
     return Response(data, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="parte_{criterio}.xlsx"'})
 
@@ -267,12 +267,12 @@ class CambiosIn(BaseModel):
 
 
 @router.get("/reglas/novedades", tags=["reglas"])
-def reglas_catalogo(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
+def reglas_catalogo(hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
     return rn.catalogo(ctx, hoy)
 
 
 @router.post("/reglas/novedades/simular", tags=["reglas"])
-def reglas_simular(body: CambiosIn, hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
+def reglas_simular(body: CambiosIn, hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(require_permission("reglas"))):
     return rn.simular(ctx, [c.model_dump() for c in body.cambios], hoy, [t.model_dump() for t in body.tipos])
 
 
@@ -282,7 +282,7 @@ def reglas_aplicar(body: CambiosIn, ctx: Context = Depends(get_ctx), user=Depend
 
 
 @router.get("/reglas/verificacion", tags=["reglas"])
-def reglas_verificacion(hoy: date = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
+def reglas_verificacion(hoy: datetime = Depends(fecha_corte), ctx: Context = Depends(get_ctx), user=Depends(current_user)):
     return rn.verificacion(ctx, hoy)
 
 
@@ -290,6 +290,7 @@ def reglas_verificacion(hoy: date = Depends(fecha_corte), ctx: Context = Depends
 class FormacionIn(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     fecha: str
+    hora: str | None = None            # HH:MM; con ella se evalúan las novedades que tienen horas
     descripcion: str | None = Field(None, max_length=300)
     filtros: dict[str, list[str]] = {}
 
@@ -310,7 +311,7 @@ def formaciones_list(ctx: Context = Depends(get_ctx), user=Depends(current_user)
 
 @router.post("/formaciones", tags=["formaciones"])
 def formaciones_crear(body: FormacionIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
-    return fm.crear(ctx, body.nombre, body.fecha, body.descripcion, body.filtros, user["username"])
+    return fm.crear(ctx, body.nombre, body.fecha, body.descripcion, body.filtros, user["username"], body.hora)
 
 
 @router.get("/formaciones/{fid}", tags=["formaciones"])
@@ -326,6 +327,16 @@ def formaciones_marcar(fid: int, body: MarcaIn, ctx: Context = Depends(get_ctx),
 @router.post("/formaciones/{fid}/adicionar", tags=["formaciones"])
 def formaciones_adicionar(fid: int, body: AdicionIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
     return fm.adicionar(ctx, fid, body.funcionario_id, user["username"])
+
+
+class InstanteIn(BaseModel):
+    fecha: str
+    hora: str
+
+
+@router.post("/formaciones/{fid}/instante", tags=["formaciones"])
+def formaciones_instante(fid: int, body: InstanteIn, ctx: Context = Depends(get_ctx), user=Depends(require_permission("formacion"))):
+    return fm.cambiar_instante(ctx, fid, body.fecha, body.hora, user["username"])
 
 
 @router.post("/formaciones/{fid}/cerrar", tags=["formaciones"])

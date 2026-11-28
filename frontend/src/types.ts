@@ -1,6 +1,7 @@
 export interface Novedad {
   texto: string | null; tipo: string | null; efecto: string | null
   estado: 'vigente' | 'por_vencer' | 'vencida' | 'programada' | null
+  con_hora?: boolean
   inicio: string | null; dias: number | null; fin: string | null; ultimo_dia: string | null; dias_restantes: number | null; dias_para_inicio: number | null; vigente: boolean
 }
 export interface Funcionario {
@@ -13,7 +14,7 @@ export interface Categoria { id: string; nombre: string; cantidad: number }
 export interface Parte { texto: string; valores: number[]; categorias: Categoria[]; total: number; sin_clasificar: number }
 export interface Brief { id: string; nombre: string; grado: string; novedad: string; fin: string | null; dias_restantes: number | null }
 export interface Dashboard {
-  fecha_corte: string
+  fecha_corte: string; hora_corte?: string
   kpis: { fuerza_efectiva: number; fuerza_disponible: number; con_novedad: number; fuera_de_disponibilidad: number; porcentaje_disponibilidad: number; categorias: Categoria[] }
   partes: { efectiva: Parte; disponible: Parte; novedades: Parte }
   graficos: {

@@ -129,8 +129,9 @@ def desactivar(ctx: Context, id_: str, motivo: str, usuario: str, hoy=None) -> d
     motivo = (motivo or "").strip()
     if not motivo:
         raise ValidationFailed("Indique el motivo de la desactivación (traslado, retiro, etc.)")
-    from ..core.clock import hoy as hoy_local
-    ctx.inactivos.desactivar(reg["id"], motivo, usuario, (hoy or hoy_local()).isoformat())
+    from ..core import clock
+    dia = (hoy or clock.ahora())
+    ctx.inactivos.desactivar(reg["id"], motivo, usuario, (dia.date() if hasattr(dia, "hour") else dia).isoformat())
     ctx.audit.registrar(usuario, "funcionario_desactivado", reg["id"], ctx.nombre_de(reg), [{"campo": "ESTADO", "anterior": "activo", "nuevo": f"inactivo · {motivo}"}])
     return {"funcionario": ctx.obtener(id_, hoy)}
 

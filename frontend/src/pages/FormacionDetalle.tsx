@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Alert, Box, Button, Chip, IconButton, InputAdornment, Tooltip, LinearProgress, Paper, Tab, Tabs, TextField, Typography } from '@mui/material'
+import { Alert, Dialog, DialogActions, DialogContent, DialogTitle, Box, Button, Chip, IconButton, InputAdornment, Tooltip, LinearProgress, Paper, Tab, Tabs, TextField, Typography } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import SearchIcon from '@mui/icons-material/Search'
 import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
@@ -21,7 +21,7 @@ interface Persona { funcionario_id: string; nombre: string; grado: string; grupo
 interface TipoParte { tipo: string; nombre: string; color: string | null; aparte: boolean; total: number; presentes: number; parte: Parte }
 interface Det {
   congelada: boolean
-  formacion: { id: number; nombre: string; fecha: string; estado: string; descripcion: string | null; filtros: Record<string, string[]> }
+  formacion: { id: number; nombre: string; fecha: string; hora?: string; estado: string; descripcion: string | null; filtros: Record<string, string[]> }
   resumen: { esperados: number; presentes_esperados: number; faltan: number; con_novedad: number; presentes_con_novedad: number; aparte: number; presentes_aparte: number; adicionales: number; presentes_total: number }
   partes: { esperado: Parte; presente: Parte; falta: Parte; adicionales: Parte }
   novedades_por_tipo: TipoParte[]; partes_aparte: TipoParte[]; personas: Persona[]
@@ -37,6 +37,7 @@ export default function FormacionDetalle() {
   const [tab, setTab] = useState('faltan'); const [q, setQ] = useState('')
   const [err, setErr] = useState('')
   const [agregar, setAgregar] = useState(false)
+  const [repro, setRepro] = useState(false); const [rf, setRf] = useState(''); const [rh, setRh] = useState('')
   const [tipoSel, setTipoSel] = useState('')       // al pulsar un parte por tipo, se listan quiénes lo componen
   const ocupado = useRef(false)
   const [nov, setNov] = useState<Funcionario | null>(null)
@@ -83,13 +84,14 @@ export default function FormacionDetalle() {
       <ErrorBox msg={err} />
       {d.congelada
         ? <Alert severity="info" variant="outlined">Formación cerrada: el resultado quedó fijo y ya no cambia con el personal. Reábrala para volver a calcularla con los datos actuales.</Alert>
-        : <Alert severity="success" variant="outlined" sx={{ py: 0 }}>En vivo: la lista se recalcula sola con el personal y las novedades vigentes el {f.fecha.split('-').reverse().join('/')}. Quien reciba una novedad que lo excluye pasa a «Con novedad»; las marcas de llegada se conservan.</Alert>}
+        : <Alert severity="success" variant="outlined" sx={{ py: 0 }}>En vivo: la lista se recalcula sola con el personal y las novedades vigentes el {f.fecha.split('-').reverse().join('/')} a las {f.hora ?? '00:00'}. Quien reciba una novedad que lo excluye pasa a «Con novedad»; las marcas de llegada se conservan.</Alert>}
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
         <Button startIcon={<ArrowBackIcon />} onClick={() => nav('/formaciones')}>Formaciones</Button>
         <Box sx={{ flex: 1, minWidth: 200 }}>
           <Typography variant="h6">{f.nombre} <Chip size="small" sx={{ ml: 1 }} label={abierta ? 'En curso' : 'Cerrada'} color={abierta ? 'success' : 'default'} /></Typography>
-          <Typography color="text.secondary" sx={{ fontSize: 13 }}>{f.fecha.split('-').reverse().join('/')} · {filtroTxt}{f.descripcion ? ` · ${f.descripcion}` : ''}</Typography>
+          <Typography color="text.secondary" sx={{ fontSize: 13 }}>{f.fecha.split('-').reverse().join('/')} {f.hora ?? ''} · {filtroTxt}{f.descripcion ? ` · ${f.descripcion}` : ''}</Typography>
         </Box>
+        {puede && abierta && <Button variant="outlined" onClick={() => { setRf(f.fecha); setRh(f.hora ?? '08:00'); setRepro(true) }}>Cambiar fecha y hora</Button>}
         {can('exportar') && <Button startIcon={<DownloadIcon />} variant="outlined" onClick={() => download(`/export/formacion/${id}`, {}, `formacion_${id}.xlsx`).catch((e) => setErr(errMsg(e)))}>Exportar</Button>}
         {puede && (abierta
           ? <Button variant="contained" color="warning" onClick={() => accion(() => api.post(`/formaciones/${id}/cerrar`))}>Cerrar formación</Button>
@@ -171,9 +173,19 @@ export default function FormacionDetalle() {
         ))}
         {!lista.length && <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>{tab === 'faltan' && !q ? '¡Todos los esperados ya llegaron!' : 'Sin resultados'}</Typography>}
       </Box>
-      <AgregarPersonaDialog open={agregar} onClose={() => setAgregar(false)} fechaFormacion={f.fecha} yaEnLista={new Set(d.personas.map((p) => p.funcionario_id))}
+      <Dialog open={repro} onClose={() => setRepro(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Cambiar fecha y hora de la formación</DialogTitle>
+        <DialogContent sx={{ display: 'grid', gap: 2, pt: '10px !important' }}>
+          <Typography color="text.secondary" sx={{ fontSize: 13 }}>La lista de quién debe llegar se recalcula con las novedades vigentes en ese momento. Las marcas de llegada se conservan.</Typography>
+          <TextField label="Fecha" type="date" value={rf} onChange={(e) => setRf(e.target.value)} InputLabelProps={{ shrink: true }} />
+          <TextField label="Hora" type="time" value={rh} onChange={(e) => setRh(e.target.value)} InputLabelProps={{ shrink: true }} />
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}><Button onClick={() => setRepro(false)}>Cancelar</Button>
+          <Button variant="contained" disabled={!rf || !rh} onClick={() => { setRepro(false); accion(() => api.post(`/formaciones/${id}/instante`, { fecha: rf, hora: rh })) }}>Guardar</Button></DialogActions>
+      </Dialog>
+      <AgregarPersonaDialog open={agregar} onClose={() => setAgregar(false)} fechaFormacion={f.fecha} horaFormacion={f.hora} yaEnLista={new Set(d.personas.map((p) => p.funcionario_id))}
         onPick={(x) => accion(() => api.post(`/formaciones/${id}/adicionar`, { funcionario_id: x.id }))} />
-      <NovedadDialog open={!!nov} funcionario={nov} usados={usados} inicioDefault={f.fecha} onClose={() => setNov(null)} onSaved={() => { setNov(null); cargar() }} />
+      <NovedadDialog open={!!nov} funcionario={nov} usados={usados} inicioDefault={f.hora ? `${f.fecha}T${f.hora}` : f.fecha} onClose={() => setNov(null)} onSaved={() => { setNov(null); cargar() }} />
     </Box>
   )
 }

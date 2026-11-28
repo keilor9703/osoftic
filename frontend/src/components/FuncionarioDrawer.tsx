@@ -6,7 +6,10 @@ import { useAuth } from '../auth'
 import type { Funcionario } from '../types'
 import { EstadoChip, fmtFecha } from './ui'
 
-const FECHAS = ['NACIMIENTO', 'INICIO NOVEDAD', 'PRESENTACIÓN']
+const FECHAS = ['NACIMIENTO']
+const FECHA_HORA = ['INICIO NOVEDAD', 'PRESENTACIÓN']        // admiten hora (permisos por horas)
+const aLocal = (s: string) => (s && s.length === 10 ? `${s}T00:00` : s)          // 2026-11-28 -> 2026-11-28T00:00 (para el campo)
+const deLocal = (s: string) => (s.endsWith('T00:00') ? s.slice(0, 10) : s)
 const BLOQ = ['No.']
 const NOVEDAD_COLS = ['NOVEDAD', 'INICIO NOVEDAD', 'DIAS NOVEDAD', 'PRESENTACIÓN']
 
@@ -37,17 +40,18 @@ export default function FuncionarioDrawer({ f, columnas, onClose, onSaved, onDel
 
   useEffect(() => {
     if (!f) return
-    setVals(Object.fromEntries(columnas.map((c) => [c, f.datos[c] == null ? '' : String(f.datos[c])])))
+    setVals(Object.fromEntries(columnas.map((c) => [c, f.datos[c] == null ? '' : FECHA_HORA.includes(c) ? aLocal(String(f.datos[c])) : String(f.datos[c])])))
     setErr(''); setOk('')
   }, [f, columnas])
 
-  const cambios = f ? columnas.filter((c) => (vals[c] ?? '') !== (f.datos[c] == null ? '' : String(f.datos[c]))) : []
+  const original = (c: string) => (f?.datos[c] == null ? '' : FECHA_HORA.includes(c) ? aLocal(String(f?.datos[c])) : String(f?.datos[c]))
+  const cambios = f ? columnas.filter((c) => (vals[c] ?? '') !== original(c)) : []
 
   const guardar = async () => {
     if (!f) return
     setBusy(true); setErr(''); setOk('')
     try {
-      const body = Object.fromEntries(cambios.map((c) => [c, vals[c] === '' ? null : vals[c]]))
+      const body = Object.fromEntries(cambios.map((c) => [c, vals[c] === '' ? null : FECHA_HORA.includes(c) ? deLocal(vals[c]) : vals[c]]))
       const r = await api.patch(`/personal/${encodeURIComponent(f.id)}`, { version: f.version, cambios: body }, { params: { fecha } })
       setOk(`${r.data.cambios} campo(s) actualizado(s) y registrados en auditoría`)
       onSaved(r.data.funcionario)
@@ -75,8 +79,8 @@ export default function FuncionarioDrawer({ f, columnas, onClose, onSaved, onDel
             {err && <Alert severity="error">{err}</Alert>}
             {ok && <Alert severity="success">{ok}</Alert>}
             {columnas.map((c) => (
-              <TextField key={c} size="small" label={c} value={vals[c] ?? ''} type={FECHAS.includes(c) ? 'date' : 'text'}
-                InputLabelProps={FECHAS.includes(c) ? { shrink: true } : undefined}
+              <TextField key={c} size="small" label={c} value={vals[c] ?? ''} type={FECHAS.includes(c) ? 'date' : FECHA_HORA.includes(c) ? 'datetime-local' : 'text'}
+                InputLabelProps={FECHAS.includes(c) || FECHA_HORA.includes(c) ? { shrink: true } : undefined}
                 onChange={(e) => setVals((v) => ({ ...v, [c]: e.target.value }))} disabled={!editable || BLOQ.includes(c)}
                 sx={NOVEDAD_COLS.includes(c) ? { '& .MuiOutlinedInput-root': { bgcolor: 'action.hover' } } : undefined}
                 helperText={cambios.includes(c) ? 'Modificado' : undefined} />

@@ -4,9 +4,17 @@ export const TOKEN_KEY = 'osoftic_token'
 const BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 export const api = axios.create({ baseURL: `${BASE}/api` })
 
+/** Hora de corte elegida por el usuario (null = automática: ahora si es hoy, inicio del día si es otra fecha). */
+export const corte: { hora: string | null } = { hora: null }
+
 api.interceptors.request.use((cfg) => {
   const t = sessionStorage.getItem(TOKEN_KEY)
   if (t) cfg.headers.Authorization = `Bearer ${t}`
+  const u = cfg.url ?? ''
+  if (corte.hora && !u.startsWith('/formaciones') && !u.startsWith('/export/formacion') && !u.startsWith('/auth') && !u.startsWith('/archivo')) {
+    cfg.params = { ...(cfg.params ?? {}) }
+    if (cfg.params.hora === undefined) cfg.params.hora = corte.hora
+  }
   return cfg
 })
 api.interceptors.response.use(

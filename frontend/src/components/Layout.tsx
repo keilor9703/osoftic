@@ -29,7 +29,7 @@ const NAV = [
 ]
 
 export default function Layout() {
-  const { user, logout, can, fecha, setFecha, esHoy, irAHoy } = useAuth()
+  const { user, logout, can, fecha, setFecha, esHoy, irAHoy, hora, setHora } = useAuth()
   const [open, setOpen] = useState(false)
   const mobile = useMediaQuery('(max-width:900px)')
   const loc = useLocation()
@@ -78,15 +78,20 @@ export default function Layout() {
           <Toolbar sx={{ gap: 1.5 }}>
             {mobile && <IconButton onClick={() => setOpen(true)}><MenuIcon /></IconButton>}
             <Typography variant="h6" sx={{ flex: 1 }}>{titulo}</Typography>
-            {!esHoy && <Button size="small" variant="contained" color="warning" onClick={irAHoy}>Volver a hoy</Button>}
+            {!esHoy && <Button size="small" variant="contained" color="warning" onClick={irAHoy}>Volver a hoy · ahora</Button>}
             <Tooltip title={esHoy ? 'Día con el que se calculan las novedades y los partes (hoy)' : 'ATENCIÓN: no está viendo el día de hoy. Los partes corresponden a la fecha elegida.'}>
               <TextField size="small" type="date" label={esHoy ? 'Fecha de corte · hoy' : 'Fecha de corte · NO es hoy'} value={fecha} onChange={(e) => setFecha(e.target.value || hoyISO())}
                 color={esHoy ? 'primary' : 'warning'} focused={!esHoy} InputLabelProps={{ shrink: true }} sx={{ width: 200 }} />
             </Tooltip>
+            <Tooltip title="Las novedades con horas (p. ej. un permiso de 07:00 a 17:00) cuentan según esta hora. Vacío = la hora actual de hoy (o el inicio del día si la fecha no es hoy).">
+              <TextField size="small" type="time" label={hora ? 'Hora de corte' : (fecha === hoyISO() ? 'Hora · ahora' : 'Hora · inicio del día')} value={hora ?? ''}
+                onChange={(e) => setHora(e.target.value || null)} color={hora ? 'warning' : 'primary'} focused={!!hora} InputLabelProps={{ shrink: true }} sx={{ width: 150 }}
+                InputProps={{ endAdornment: hora ? <Button size="small" onClick={() => setHora(null)} sx={{ minWidth: 0, px: 0.5 }}>Ahora</Button> : undefined }} />
+            </Tooltip>
             <ModeToggle />
           </Toolbar>
         </AppBar>
-        <Box component="main" sx={{ p: { xs: 2, md: 3 }, maxWidth: 1700, mx: 'auto' }}><Outlet /></Box>
+        <Box component="main" sx={{ p: { xs: 2, md: 3 }, maxWidth: 1700, mx: 'auto' }}><Outlet key={`${fecha}|${hora ?? 'auto'}`} /></Box>
       </Box>
     </Box>
   )

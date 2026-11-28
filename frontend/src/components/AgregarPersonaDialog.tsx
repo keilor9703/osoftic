@@ -6,10 +6,10 @@ import { useAuth } from '../auth'
 import type { Funcionario } from '../types'
 import { EstadoChip } from './ui'
 
-interface Props { open: boolean; onClose: () => void; onPick: (f: Funcionario) => Promise<void> | void; yaEnLista: Set<string>; fechaFormacion: string }
+interface Props { open: boolean; onClose: () => void; onPick: (f: Funcionario) => Promise<void> | void; yaEnLista: Set<string>; fechaFormacion: string; horaFormacion?: string }
 
 /** Busca a cualquier funcionario (activo) y lo suma a la formación y a su parte como presente. */
-export default function AgregarPersonaDialog({ open, onClose, onPick, yaEnLista, fechaFormacion }: Props) {
+export default function AgregarPersonaDialog({ open, onClose, onPick, yaEnLista, fechaFormacion, horaFormacion }: Props) {
   const { fecha: _f } = useAuth()
   const [q, setQ] = useState(''); const [res, setRes] = useState<Funcionario[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState('')
   useEffect(() => { if (open) { setQ(''); setRes([]); setErr('') } }, [open])
@@ -17,10 +17,10 @@ export default function AgregarPersonaDialog({ open, onClose, onPick, yaEnLista,
     if (!open || q.trim().length < 2) { setRes([]); return }
     const t = setTimeout(() => {
       setBusy(true)
-      api.get('/personal', { params: { q: q.trim(), size: 25, fecha: fechaFormacion } }).then((r) => { setRes(r.data.items); setErr('') }).catch((e) => setErr(errMsg(e))).finally(() => setBusy(false))
+      api.get('/personal', { params: { q: q.trim(), size: 25, fecha: fechaFormacion, hora: horaFormacion } }).then((r) => { setRes(r.data.items); setErr('') }).catch((e) => setErr(errMsg(e))).finally(() => setBusy(false))
     }, 250)
     return () => clearTimeout(t)
-  }, [q, open, fechaFormacion])
+  }, [q, open, fechaFormacion, horaFormacion])
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">

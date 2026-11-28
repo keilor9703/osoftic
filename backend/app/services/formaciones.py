@@ -1,11 +1,12 @@
 """Formaciones: lista esperada, marcado en vivo y parte de presentes / faltantes."""
 import io
 import json
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import openpyxl
 from openpyxl.styles import Font, PatternFill
 
+from ..core import clock
 from ..core.errors import NotFound, ValidationFailed
 from ..repositories.formacion_repository import FormacionRepository
 from . import filtros as flt, partes
@@ -37,16 +38,29 @@ def _fecha(v) -> date:
         raise ValidationFailed("La fecha de la formación debe ser AAAA-MM-DD")
 
 
-def crear(ctx: Context, nombre: str, fecha: str, descripcion: str | None, filtros: dict, usuario: str) -> dict:
+def _hora(v):
+    try:
+        return clock.parse_hora(v)
+    except (ValueError, TypeError):
+        raise ValidationFailed("La hora de la formación debe ser HH:MM")
+
+
+def _instante(f: dict) -> datetime:
+    """Momento exacto de la formación: con él se evalúan las novedades (también las que tienen horas)."""
+    return datetime.combine(_fecha(f["fecha"]), _hora(f.get("hora") or "00:00") or time.min)
+
+
+def crear(ctx: Context, nombre: str, fecha: str, descripcion: str | None, filtros: dict, usuario: str, hora: str | None = None) -> dict:
     nombre = (nombre or "").strip()
     if not nombre:
         raise ValidationFailed("La formación necesita un nombre")
     dia = _fecha(fecha)
+    inst = clock.corte(dia, _hora(hora))          # sin hora: ahora mismo si es hoy; otro día: 00:00
     vals = {k: [str(x) for x in v] for k, v in (filtros or {}).items() if k in CAMPOS and v}
-    if not flt.aplicar(ctx.registros(dia), flt.Filtros(valores=vals), ctx.reglas):
+    if not flt.aplicar(ctx.registros(inst), flt.Filtros(valores=vals), ctx.reglas):
         raise ValidationFailed("Con esos filtros no hay funcionarios para la formación")
-    fid = repo(ctx).crear(nombre, dia.isoformat(), (descripcion or "").strip() or None, json.dumps(vals, ensure_ascii=False), usuario)
-    ctx.audit.registrar(usuario, "formacion_creada", str(fid), nombre, [{"campo": "FORMACIÓN", "anterior": None, "nuevo": f"{nombre} · {dia}"}])
+    fid = repo(ctx).crear(nombre, dia.isoformat(), inst.strftime("%H:%M"), (descripcion or "").strip() or None, json.dumps(vals, ensure_ascii=False), usuario)
+    ctx.audit.registrar(usuario, "formacion_creada", str(fid), nombre, [{"campo": "FORMACIÓN", "anterior": None, "nuevo": f"{nombre} · {inst:%Y-%m-%d %H:%M}"}])
     return detalle(ctx, fid)
 
 
@@ -65,8 +79,7 @@ def _personas_vivas(ctx: Context, f: dict, marcas: dict, ads: set) -> list[dict]
     - cumple el criterio y una novedad lo excluye   -> con_novedad (no se espera; si llega se marca)
     - agregado a mano o ya marcado presente, aunque ya no cumpla el criterio -> adicional
     """
-    dia = _fecha(f["fecha"])
-    todos = ctx.registros(dia)
+    todos = ctx.registros(_instante(f))
     por_id = {r["id"]: r for r in todos}
     vals = json.loads(f["filtros"] or "{}")
     en_criterio = flt.aplicar(todos, flt.Filtros(valores=vals), ctx.reglas)
@@ -164,9 +177,21 @@ def marcar(ctx: Context, fid: int, funcionario_id: str, presente: bool, usuario:
 
 def adicionar(ctx: Context, fid: int, funcionario_id: str, usuario: str) -> dict:
     f, _, _ = _abierta(ctx, fid)
-    ctx.obtener(funcionario_id, _fecha(f["fecha"]))        # NotFound si no existe
+    ctx.obtener(funcionario_id, _instante(f))        # NotFound si no existe
     repo(ctx).adicionar(fid, funcionario_id, usuario)
     repo(ctx).marcar(fid, funcionario_id, True, usuario)
+    return detalle(ctx, fid)
+
+
+def cambiar_instante(ctx: Context, fid: int, fecha: str, hora: str, usuario: str) -> dict:
+    """Cambia la fecha y hora de la formación (p. ej. se adelantó o se aplazó): la lista se recalcula a ese momento."""
+    f, _, _ = _abierta(ctx, fid)
+    if not _hora(hora):
+        raise ValidationFailed("Indique la hora (HH:MM)")
+    dia, h = _fecha(fecha), _hora(hora)
+    repo(ctx).instante(fid, dia.isoformat(), h.strftime("%H:%M"))
+    ctx.audit.registrar(usuario, "formacion_reprogramada", str(fid), f["nombre"],
+                        [{"campo": "FORMACIÓN", "anterior": f"{f['fecha']} {f.get('hora') or '00:00'}", "nuevo": f"{dia} {h:%H:%M}"}])
     return detalle(ctx, fid)
 
 
@@ -191,7 +216,7 @@ def exportar(ctx: Context, fid: int) -> bytes:
     d = detalle(ctx, fid)
     f, R = d["formacion"], d["resumen"]
     wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Formación"
-    ws.append([f"{f['nombre']} · {f['fecha']}"]); ws["A1"].font = Font(bold=True, size=14)
+    ws.append([f"{f['nombre']} · {f['fecha']} {f.get('hora') or ''}".strip()]); ws["A1"].font = Font(bold=True, size=14)
     ws.append(["Esperados", R["esperados"], "Presentes (esperados)", R["presentes_esperados"], "Faltan", R["faltan"],
                "Presentes con novedad", R["presentes_con_novedad"], "Adicionales", R["adicionales"]])
     for k, t in (("esperado", "Parte esperado"), ("presente", "Parte presente"), ("falta", "Parte faltante")):

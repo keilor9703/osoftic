@@ -1,10 +1,10 @@
-from datetime import date, datetime
+from datetime import datetime
 
 import jwt
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from ..core.clock import hoy as hoy_local
+from ..core import clock
 from ..core.security import ROLE_PERMISSIONS, decode_token
 from ..services.context import Context
 
@@ -35,10 +35,16 @@ def require_permission(perm: str):
     return dep
 
 
-def fecha_corte(fecha: str | None = Query(None, description="AAAA-MM-DD; por defecto hoy")) -> date:
-    if not fecha:
-        return hoy_local()
+def fecha_corte(fecha: str | None = Query(None, description="AAAA-MM-DD; por defecto hoy"),
+                hora: str | None = Query(None, description="HH:MM; por defecto, si la fecha es hoy, la hora actual de Colombia")) -> datetime:
+    """Instante con el que se evalúan las novedades (fecha + hora)."""
     try:
-        return datetime.fromisoformat(fecha).date()
+        t = clock.parse_hora(hora)
+    except (ValueError, TypeError):
+        raise HTTPException(422, "hora debe ser HH:MM")
+    if not fecha:
+        return clock.corte(None, t)
+    try:
+        return clock.corte(datetime.fromisoformat(fecha).date(), t)
     except ValueError:
         raise HTTPException(422, "fecha debe ser AAAA-MM-DD")

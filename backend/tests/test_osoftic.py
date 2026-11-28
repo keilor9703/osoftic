@@ -859,3 +859,108 @@ def test_tipos_persisten_al_reiniciar(client, env):
     t = c2.post("/api/auth/login", json={"username": "admin", "password": "osoftic2026"}).json()["access_token"]
     ids = {x["id"] for x in c2.get("/api/reglas/novedades" + Q, headers={"Authorization": f"Bearer {t}"}).json()["tipos"]}
     assert "ESTUDIO" in ids and "DESCANSO" not in ids
+
+
+# ------------------------------------------------ NOVEDADES CON HORA (permiso 07:00-17:00) y formaciones a una hora
+def _permiso(client, q="ALFA", ini="2026-10-01T07:00", fin="2026-10-01T17:00", texto="PERMISO"):
+    p = client.get(f"/api/personal?fecha={HOY}&q={q}").json()["items"][0]
+    r = client.put(f"/api/novedades/{p['id']}?fecha={HOY}", json={"version": p["version"], "texto": texto, "inicio": ini, "fin": fin})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _a_las(client, hora, fecha=HOY, q="ALFA"):
+    p = client.get(f"/api/personal?fecha={fecha}&hora={hora}&q={q}").json()["items"][0]
+    return p["novedad"]["estado"], p["disponible"], p["con_novedad"]
+
+
+def test_permiso_de_7_a_17_horas_excluye_solo_dentro_de_ese_horario(client):
+    r = _permiso(client)
+    n = r["funcionario"]["novedad"]
+    assert n["inicio"] == "2026-10-01T07:00" and n["fin"] == "2026-10-01T17:00" and n["con_hora"] is True and n["dias"] == 0
+    esperado = {"00:00": ("programada", True, False), "06:59": ("programada", True, False),
+                "07:00": ("vigente", False, True), "10:00": ("vigente", False, True), "16:59": ("por_vencer", False, True),
+                "17:00": ("vencida", True, False), "18:00": ("vencida", True, False)}
+    for hora, (est, disp, con) in esperado.items():
+        got = _a_las(client, hora)
+        assert got[1:] == (disp, con), (hora, got)
+        assert got[0] in (est, "por_vencer") if est == "vigente" else got[0] == est, (hora, got)
+    # el panel y los partes siguen la hora de corte
+    d10 = client.get(f"/api/dashboard?fecha={HOY}&hora=10:00").json()
+    d18 = client.get(f"/api/dashboard?fecha={HOY}&hora=18:00").json()
+    assert d10["hora_corte"] == "10:00" and d10["kpis"]["fuerza_disponible"] == d18["kpis"]["fuerza_disponible"] - 1
+    assert client.get(f"/api/partes/novedades?fecha={HOY}&hora=10:00").json()["parte"]["valores"][0] == 2      # ALFA (TC) + BRAVO (MY, vacaciones)
+    assert client.get(f"/api/partes/novedades?fecha={HOY}&hora=18:00").json()["parte"]["valores"][0] == 1      # a las 18:00 solo queda BRAVO
+
+
+def test_la_celda_del_excel_guarda_la_hora_y_su_formato(client):
+    _permiso(client)
+    ws = openpyxl.load_workbook(client.xlsx)["OFTIC 2026"]
+    from datetime import datetime as dt
+    assert ws["S2"].value == dt(2026, 10, 1, 7, 0) and ws["U2"].value == dt(2026, 10, 1, 17, 0)
+    assert ws["S2"].number_format == "dd/mm/yyyy hh:mm" and ws["U2"].number_format == "dd/mm/yyyy hh:mm"
+    assert [c.value for c in ws[1]][18:21] == ["INICIO NOVEDAD", "DIAS NOVEDAD", "PRESENTACIÓN"]              # mismas columnas
+    p = client.get(f"/api/personal?fecha={HOY}&q=ALFA").json()["items"][0]
+    assert p["datos"]["INICIO NOVEDAD"] == "2026-10-01T07:00"                                                   # la hora no se pierde al leer
+    a = {x["campo"]: x for x in client.get("/api/auditoria").json()["items"]}
+    assert a["INICIO NOVEDAD"]["valor_nuevo"] == "2026-10-01T07:00" and a["PRESENTACIÓN"]["valor_nuevo"] == "2026-10-01T17:00"
+
+
+def test_formacion_a_las_10_no_espera_a_quien_tiene_permiso_de_7_a_17(client):
+    _permiso(client)                                                       # ALFA (turno A): permiso 07:00-17:00 de hoy
+    def forma(hora):
+        d = client.post("/api/formaciones", json={"nombre": "A", "fecha": HOY, "hora": hora, "filtros": {"turno": ["A"]}}).json()
+        alfa = next(p for p in d["personas"] if p["nombre"] == "ALFA UNO")
+        return d["formacion"]["hora"], alfa["origen"], alfa["novedad"]
+    assert forma("10:00") == ("10:00", "con_novedad", "PERMISO")           # a las 10 está en permiso: NO se espera
+    assert forma("06:00") == ("06:00", "esperado", None)                   # antes de las 7: sí
+    assert forma("18:00") == ("18:00", "esperado", None)                   # después de las 5 pm: sí
+    # se reprograma la formación: la lista se recalcula al nuevo momento
+    fid = client.post("/api/formaciones", json={"nombre": "A", "fecha": HOY, "hora": "10:00", "filtros": {"turno": ["A"]}}).json()["formacion"]["id"]
+    assert client.get(f"/api/formaciones/{fid}").json()["resumen"]["esperados"] == 3                  # ALFA no está entre los esperados
+    d = client.post(f"/api/formaciones/{fid}/instante", json={"fecha": HOY, "hora": "18:00"}).json()
+    assert d["formacion"]["hora"] == "18:00" and d["resumen"]["esperados"] == 4
+    assert client.post(f"/api/formaciones/{fid}/instante", json={"fecha": HOY, "hora": "25:99"}).status_code == 422
+
+
+def test_inicia_y_termina_hoy_sin_horas_es_todo_el_dia(client):
+    r = _permiso(client, ini=HOY, fin=HOY)                                  # "inicia hoy y termina hoy", solo fechas
+    n = r["funcionario"]["novedad"]
+    assert n["inicio"] == "2026-10-01" and n["fin"] == "2026-10-02"        # se presenta mañana
+    assert _a_las(client, "10:00")[1:] == (False, True)                    # hoy: no disponible
+    assert _a_las(client, "10:00", fecha="2026-10-02")[1:] == (True, False)  # mañana ya está
+    assert _a_las(client, "00:00", fecha="2026-09-30")[1:] == (True, False)  # ayer no había empezado
+    # lo mismo con días = 0 y sin fecha de fin
+    p = client.get(f"/api/personal?fecha={HOY}&q=CHARLIE").json()["items"][0]
+    client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "PERMISO", "inicio": HOY, "dias": 0})
+    assert client.get(f"/api/personal?fecha={HOY}&hora=12:00&q=CHARLIE").json()["items"][0]["disponible"] is False
+
+
+def test_validaciones_de_fecha_y_hora(client):
+    p = client.get(f"/api/personal?fecha={HOY}&q=ALFA").json()["items"][0]
+    put = lambda **k: client.put(f"/api/novedades/{p['id']}", json={"version": p["version"], "texto": "PERMISO", **k}).status_code
+    assert put(inicio="2026-10-01T17:00", fin="2026-10-01T07:00") == 422    # fin antes del inicio
+    assert put(inicio="2026-10-01T07:00", fin="2026-10-01T07:00") == 422    # duración cero con horas
+    assert put(inicio="2026-10-02", fin="2026-10-01") == 422
+    assert put(inicio="ayer a las 7") == 422
+    assert client.get(f"/api/dashboard?fecha={HOY}&hora=25:61").status_code == 422
+    assert client.get(f"/api/dashboard?fecha={HOY}&hora=abc").status_code == 422
+
+
+def test_sin_indicar_hora_hoy_usa_la_hora_actual_de_colombia(client, monkeypatch):
+    from datetime import datetime as dt
+    from app.core import clock
+    _permiso(client)
+    monkeypatch.setattr(clock, "ahora", lambda: dt(2026, 10, 1, 10, 30))      # "ahora" = 10:30 del 1/10
+    assert client.get("/api/personal?q=ALFA").json()["items"][0]["disponible"] is False                         # sin fecha ni hora
+    assert client.get(f"/api/personal?fecha={HOY}&q=ALFA").json()["items"][0]["disponible"] is False             # fecha = hoy
+    assert client.get("/api/personal?fecha=2026-10-02&q=ALFA").json()["items"][0]["disponible"] is True          # otro día: 00:00
+    monkeypatch.setattr(clock, "ahora", lambda: dt(2026, 10, 1, 17, 30))
+    assert client.get("/api/personal?q=ALFA").json()["items"][0]["disponible"] is True                          # ya pasaron las 5 pm
+
+
+def test_las_novedades_de_dia_completo_no_cambian_con_la_hora(client):
+    # vacaciones de BRAVO: 26/09 + 30 días -> se presenta el 26/10 (a cualquier hora de ese día ya está disponible)
+    assert _a_las(client, "23:59", fecha="2026-10-25", q="BRAVO")[1] is False
+    assert _a_las(client, "00:00", fecha="2026-10-26", q="BRAVO")[1] is True
+    assert _a_las(client, "12:00", fecha="2026-10-26", q="BRAVO")[1] is True

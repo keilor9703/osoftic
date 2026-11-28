@@ -64,3 +64,18 @@ La "fecha de hoy" se calcula en hora de Colombia (`OSOFTIC_TZ`, por defecto `Ame
 
 ## Formaciones en vivo
 La lista de una formación no se congela al crearla: se recalcula en cada consulta con el personal y las novedades vigentes **en la fecha de la formación**. Solo se guardan el criterio, las marcas de llegada y las personas agregadas a mano. Al **cerrar**, el resultado queda fijo; al reabrir, vuelve a calcularse. Las novedades de asistencia (llegada tarde, no llegó, inasistencia) están configuradas como *novedad que no excluye*: se registran pero la persona sigue siendo esperada.
+
+
+## Novedades con hora (permisos por horas)
+`INICIO NOVEDAD` y `PRESENTACIÓN` pueden llevar hora **en la misma celda** (el Excel ya admite fecha y hora; no se agregan columnas; el formato pasa a `dd/mm/aaaa hh:mm`).
+La novedad rige en el intervalo **[inicio, fin)** evaluado en un **instante** (fecha + hora):
+
+| Caso | Registro | Resultado |
+|---|---|---|
+| Permiso por horas | inicio hoy 07:00, fin hoy 17:00 | 06:59 disponible · 07:00–16:59 **no disponible** · 17:00 disponible |
+| Todo un día | inicio = fin = hoy (sin horas) | hoy no disponible; mañana disponible (se presenta mañana) |
+| Varios días sin horas | 26/09 + 30 días | último día 25/10; el 26/10 ya disponible (a cualquier hora) |
+
+- El instante de consulta es la **fecha de corte + hora de corte** de la barra superior. Si la hora queda vacía: hoy = la hora actual de Colombia (el panel se refresca cada minuto); otra fecha = inicio de ese día.
+- Cada **formación** tiene fecha y hora: la lista se evalúa a ese momento (una formación a las 10:00 no espera a quien tiene permiso de 07:00 a 17:00; a las 18:00 sí). Se puede cambiar su fecha y hora y se recalcula.
+- Las novedades de día completo dan el mismo resultado a cualquier hora del día.

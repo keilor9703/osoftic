@@ -38,7 +38,9 @@ class AuditRepository:
 
     @staticmethod
     def _s(v):
-        return None if v is None else (v.date().isoformat() if isinstance(v, datetime) else str(v))
+        if isinstance(v, datetime):
+            return v.isoformat(timespec="minutes") if (v.hour or v.minute) else v.date().isoformat()
+        return None if v is None else str(v)
 
     def registrar(self, usuario: str, accion: str, funcionario_id: str, funcionario: str, diffs: list[dict]):
         lote, ts = uuid.uuid4().hex[:12], datetime.now(timezone.utc).isoformat(timespec="seconds")

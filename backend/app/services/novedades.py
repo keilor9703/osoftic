@@ -1,28 +1,31 @@
 """Gestión de novedades: registrar, modificar, actualizar días y finalizar."""
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
 from ..core.errors import ValidationFailed
+from ..repositories.excel_repository import parse_fecha_hora, to_json
 from . import personal
 from .context import Context
 
 
-def _fecha(v, campo):
-    if v in (None, ""):
-        return None
+def _dt(v, campo):
     try:
-        return datetime.fromisoformat(str(v)[:10]).date()
-    except ValueError:
-        raise ValidationFailed(f"'{campo}' debe ser AAAA-MM-DD")
+        return parse_fecha_hora(v)
+    except (ValueError, TypeError):
+        raise ValidationFailed(f"'{campo}' debe ser AAAA-MM-DD o AAAA-MM-DD HH:MM")
+
+
+def _sin_hora(d) -> bool:
+    return d.hour == 0 and d.minute == 0
 
 
 def guardar(ctx: Context, id_: str, version, usuario: str, *, texto: str, inicio=None, dias=None, fin=None,
             accion="novedad_registrada", hoy=None) -> dict:
-    """Registra/modifica la novedad de un funcionario. Acción explícita del usuario."""
+    """Registra/modifica la novedad de un funcionario (acción explícita). Admite fecha y hora de inicio y de fin."""
     c = ctx.reglas.columnas
     texto = (texto or "").strip()
     if not texto:
         raise ValidationFailed("El tipo/descripción de la novedad es obligatorio")
-    inicio, fin = _fecha(inicio, "inicio"), _fecha(fin, "fin")
+    inicio, fin = _dt(inicio, "inicio"), _dt(fin, "fin")
     if dias in (None, ""):
         dias = None
     else:
@@ -32,12 +35,19 @@ def guardar(ctx: Context, id_: str, version, usuario: str, *, texto: str, inicio
             raise ValidationFailed("Los días de la novedad deben ser un número entero")
         if dias < 0:
             raise ValidationFailed("Los días no pueden ser negativos")
-    if inicio and dias is not None and fin is None:
-        fin = inicio + timedelta(days=dias)  # misma convención del Excel: PRESENTACIÓN = INICIO + DIAS
-    if inicio and fin and fin < inicio:
-        raise ValidationFailed("La fecha de fin no puede ser anterior al inicio")
-    cambios = {c["novedad"]: texto, c["novedad_inicio"]: inicio.isoformat() if inicio else None,
-               c["novedad_dias"]: dias, c["novedad_fin"]: fin.isoformat() if fin else None}
+    if fin is None and inicio and dias is not None:
+        fin = inicio + timedelta(days=dias)
+    if inicio and fin:
+        if _sin_hora(inicio) and _sin_hora(fin) and fin <= inicio:
+            if fin < inicio:
+                raise ValidationFailed("La fecha de fin no puede ser anterior al inicio")
+            fin = inicio + timedelta(days=1)       # "inicia hoy y termina hoy" = todo el día (se presenta mañana)
+        elif fin <= inicio:
+            raise ValidationFailed("La fecha y hora de fin deben ser posteriores al inicio")
+        if dias is None:
+            dias = (fin.date() - inicio.date()).days   # días completos (0 si es el mismo día con horas)
+    cambios = {c["novedad"]: texto, c["novedad_inicio"]: to_json(inicio) if inicio else None,
+               c["novedad_dias"]: dias, c["novedad_fin"]: to_json(fin) if fin else None}
     return personal.actualizar(ctx, id_, version, cambios, usuario, accion, hoy)
 
 

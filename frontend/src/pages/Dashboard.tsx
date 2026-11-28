@@ -22,11 +22,13 @@ export default function Dashboard() {
   const [d, setD] = useState<D | null>(null)
   const [fac, setFac] = useState<Facetas | null>(null)
   const [err, setErr] = useState('')
+  const [tick, setTick] = useState(0)
+  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 60000); return () => clearInterval(t) }, [])   // la hora avanza: los permisos por horas entran y salen solos
   useEffect(() => { api.get('/personal/facetas', { params: { fecha } }).then((r) => setFac(r.data)).catch(() => {}) }, [fecha])
   useEffect(() => {
     setErr('')
     api.get('/dashboard', { params: { fecha, ...f.params } }).then((r) => setD(r.data)).catch((e) => setErr(errMsg(e)))
-  }, [fecha, f.key])
+  }, [fecha, f.key, tick])
   // los accesos a Personal conservan los filtros activos y los afinan con lo pulsado
   const go = (q: Record<string, string>) => nav('/personal?' + new URLSearchParams(Object.entries({ ...f.params, ...q }).filter(([, v]) => v) as [string, string][]).toString())
 
@@ -87,7 +89,7 @@ export default function Dashboard() {
           <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
             <Box>
               <Typography sx={{ fontSize: 12, letterSpacing: 2, opacity: 0.7, fontWeight: 600 }}>PARTE · FUERZA DISPONIBLE</Typography>
-              <Typography sx={{ fontSize: 13, opacity: 0.6 }}>Corte: {fmtFecha(d.fecha_corte)}</Typography>
+              <Typography sx={{ fontSize: 13, opacity: 0.6 }}>Corte: {fmtFecha(d.fecha_corte)} {d.hora_corte}</Typography>
             </Box>
             <Chip label={`${k.fuerza_disponible} de ${k.fuerza_efectiva}`} sx={{ bgcolor: 'rgba(255,255,255,.12)', color: '#fff', fontWeight: 700 }} />
           </Box>

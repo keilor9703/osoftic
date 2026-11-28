@@ -35,9 +35,26 @@ def clean(v):
 
 
 def to_json(v):
-    if isinstance(v, (datetime, date)):
-        return v.date().isoformat() if isinstance(v, datetime) else v.isoformat()
+    """Fecha sola -> 'AAAA-MM-DD'. Fecha con hora -> 'AAAA-MM-DDTHH:MM' (no se pierde la hora)."""
+    if isinstance(v, datetime):
+        return v.isoformat(timespec="minutes") if (v.hour or v.minute) else v.date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
     return v
+
+
+def parse_fecha_hora(v) -> datetime | None:
+    """Acepta 'AAAA-MM-DD', 'AAAA-MM-DDTHH:MM' o 'AAAA-MM-DD HH:MM'. Devuelve None si está vacío; ValueError si es inválido."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if isinstance(v, datetime):
+        return v.replace(second=0, microsecond=0)
+    if isinstance(v, date):
+        return datetime(v.year, v.month, v.day)
+    s = str(v).strip().replace(" ", "T")
+    if len(s) == 10:
+        return datetime.fromisoformat(s)
+    return datetime.fromisoformat(s[:16]).replace(second=0, microsecond=0)
 
 
 try:  # bloqueo de archivo multiplataforma
@@ -132,12 +149,10 @@ class ExcelRepository:
         if valor is None or (isinstance(valor, str) and not valor.strip()):
             return None
         if columna in self.columnas_fecha:
-            if isinstance(valor, datetime):
-                return valor
             try:
-                return datetime.fromisoformat(str(valor).strip()[:10])
+                return parse_fecha_hora(valor)
             except ValueError:
-                raise ValidationFailed(f"'{columna}' debe ser una fecha AAAA-MM-DD (recibido: {valor!r})")
+                raise ValidationFailed(f"'{columna}' debe ser una fecha AAAA-MM-DD o AAAA-MM-DD HH:MM (recibido: {valor!r})")
         if isinstance(valor, str):
             return valor.strip()
         return valor
@@ -226,8 +241,8 @@ class ExcelRepository:
                 if src.has_style:
                     dst._style = copy(src._style)
                 dst.value = vals.get(nombre)
-                if isinstance(dst.value, datetime) and dst.number_format == "General":
-                    dst.number_format = self._date_format(ws, ci, snap["header_row"])
+                if isinstance(dst.value, datetime):
+                    self._formato_fecha(dst, dst.value, ws, ci, snap["header_row"])
             plan = [(nueva, c, v) for c, v in vals.items()]
             self._guardar_con_verificacion(wb, snap, sheets_before, plan, +1)
             self._cache = None
@@ -267,6 +282,16 @@ class ExcelRepository:
             self._cache = None
             return eliminado
 
+    def _formato_fecha(self, cell, valor: datetime, ws, ci, header_row):
+        """Fecha sola: conserva el formato de la columna. Fecha con hora: 'dd/mm/yyyy hh:mm' para que la hora se vea."""
+        fmt = cell.number_format
+        por_defecto = fmt in ("General", "yyyy-mm-dd h:mm:ss")     # openpyxl pone el segundo al asignar un datetime
+        if valor.hour or valor.minute:
+            if por_defecto or "h" not in fmt.lower():
+                cell.number_format = "dd/mm/yyyy hh:mm"
+        elif por_defecto:
+            cell.number_format = self._date_format(ws, ci, header_row)
+
     def _backup(self):
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         shutil.copy2(self.path, self.backup_dir / f"{self.path.stem}_{stamp}{self.path.suffix}")
@@ -282,8 +307,8 @@ class ExcelRepository:
         for row, col, nuevo in plan:
             cell = ws.cell(row, cols[col])
             cell.value = nuevo
-            if isinstance(nuevo, datetime) and cell.number_format == "General":
-                cell.number_format = self._date_format(ws, cols[col], snap["header_row"])
+            if isinstance(nuevo, datetime):
+                self._formato_fecha(cell, nuevo, ws, cols[col], snap["header_row"])
         tmp = self.path.with_name(f".{self.path.stem}.tmp{self.path.suffix}")
         wb.save(tmp)
         wb.close()

@@ -3,7 +3,7 @@ import json
 import os
 from datetime import date
 
-from ..core.clock import hoy as hoy_local
+from ..core import clock
 
 from ..core.config import Settings
 from ..core.errors import NotFound, ValidationFailed
@@ -63,7 +63,7 @@ class Context:
 
     def registros(self, hoy: date | None = None, reglas: Reglas | None = None, inactivos: str = "no") -> list[dict]:
         """inactivos: 'no' (por defecto: solo personal activo), 'solo' o 'todos'."""
-        hoy = hoy or hoy_local()
+        hoy = hoy or clock.corte()      # sin indicar nada: ahora mismo (hora de Colombia)
         reglas = reglas or self.reglas
         snap = self.repo.snapshot()
         c = self.reglas.columnas

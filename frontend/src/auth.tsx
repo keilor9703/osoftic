@@ -1,11 +1,12 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { api, TOKEN_KEY } from './api'
+import { api, corte, TOKEN_KEY } from './api'
 import type { User } from './types'
 
 interface Ctx {
   user: User | null; ready: boolean; can: (p: string) => boolean
   fecha: string; setFecha: (f: string) => void; esHoy: boolean; irAHoy: () => void
+  hora: string | null; setHora: (h: string | null) => void
   login: (u: string, p: string) => Promise<void>; logout: () => void
 }
 const AuthCtx = createContext<Ctx>(null as unknown as Ctx)
@@ -17,9 +18,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [fecha, setFechaState] = useState(hoyISO())
   const [hoy, setHoy] = useState(hoyISO())
+  const [hora, setHoraState] = useState<string | null>(null)   // null = automática
+  const setHora = (h: string | null) => { corte.hora = h; setHoraState(h) }
   const [auto, setAuto] = useState(true)   // sigue 'hoy' mientras el usuario no elija otra fecha
   const setFecha = (f: string) => { setFechaState(f); setAuto(f === hoyISO()) }
-  const irAHoy = () => { setFechaState(hoyISO()); setAuto(true) }
+  const irAHoy = () => { setFechaState(hoyISO()); setAuto(true); setHora(null) }
   useEffect(() => {
     const t = setInterval(() => { const h = hoyISO(); setHoy(h); if (auto) setFechaState(h) }, 30000)   // cruza la medianoche sin recargar
     return () => clearInterval(t)
@@ -37,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
   const logout = () => { sessionStorage.removeItem(TOKEN_KEY); setUser(null) }
   const can = (p: string) => !!user?.permisos.includes(p)
-  return <AuthCtx.Provider value={{ user, ready, can, fecha, setFecha, esHoy: fecha === hoy, irAHoy, login, logout }}>{children}</AuthCtx.Provider>
+  return <AuthCtx.Provider value={{ user, ready, can, fecha, setFecha, esHoy: fecha === hoy && hora === null, irAHoy, hora, setHora, login, logout }}>{children}</AuthCtx.Provider>
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {
